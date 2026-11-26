@@ -686,9 +686,6 @@ ErrCode Service::AppIncrementalFileReady(const std::string &bundleName, const st
             FileReadyRadarReport(bundleName, fileName, errCode, IServiceReverseType::Scenario::RESTORE);
             return BError(BError::Codes::OK);
         }
-        if (fileName == BConstants::EXT_BACKUP_MANAGE) {
-            fd = session_->OnBundleExtManageInfo(bundleName, move(fd));
-        }
         fdFlag = (fd < 0) ? true : false;
         fdFlag ? session_->GetServiceReverseProxy()->IncrementalBackupOnFileReadyWithoutFd(bundleName, fileName,
                                                                                            errCode) :
@@ -725,11 +722,53 @@ ErrCode Service::AppIncrementalFileReady(const std::string &fileName, int fd, in
                                    appIncrementalFileReadyErrCode);
 }
 
-ErrCode Service::AppIncrementalFileReadyWithoutFd(const std::string &fileName, int32_t appIncrementalFileReadyErrCode)
+ErrCode Service::AppIncrementalFileReadyWithoutFd(const std::string &fileName,
+                                                  int32_t appIncrementalFileReadyErrCode)
 {
     return AppIncrementalFileReady(fileName, UniqueFd(BConstants::INVALID_FD_NUM),
                                    UniqueFd(BConstants::INVALID_FD_NUM),
                                    appIncrementalFileReadyErrCode);
+}
+
+ErrCode Service::AppIncrementalExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    try {
+        if (session_ == nullptr) {
+            HILOGE("AppIncrementalExtManageInfo error, session is empty");
+            return BError(BError::Codes::SA_INVAL_ARG);
+        }
+        string callerName;
+        ErrCode ret = VerifyCallerAndGetCallerName(callerName);
+        if (ret != ERR_OK) {
+            HILOGE("AppIncrementalExtManageInfo error, Get bundle name failed, ret:%{public}d", ret);
+            return ret;
+        }
+        UniqueFd manageFd(openResult.GetReleasedFd());
+        UniqueFd manifestFdUnique(openResult.GetReleasedManifestFd());
+        session_->OnBundleExtManageInfo(callerName, fileCount);
+        string fileName = string(BConstants::EXT_BACKUP_MANAGE);
+        bool fdFlag = (manageFd < 0 || manifestFdUnique < 0) ? true : false;
+        fdFlag ? session_->GetServiceReverseProxy()->IncrementalBackupOnFileReadyWithoutFd(callerName, fileName,
+                                                                                           ERR_OK) :
+                 session_->GetServiceReverseProxy()->IncrementalBackupOnFileReady(callerName, fileName, move(manageFd),
+                                                                                  move(manifestFdUnique), ERR_OK);
+        if (session_->OnBundleFileReady(callerName, fileName)) {
+            ret = HandleCurBundleFileReady(callerName, fileName, true);
+            if (ret != ERR_OK) {
+                HILOGE("Handle current file failed, bundleName:%{public}s, fileName:%{public}s",
+                    callerName.c_str(), GetAnonyPath(fileName).c_str());
+                return ret;
+            }
+        }
+        OnAllBundlesFinished(BError(BError::Codes::OK));
+        return BError(BError::Codes::OK);
+    } catch (const BError &e) {
+        return e.GetCode();
+    } catch (...) {
+        HILOGE("Unexpected exception");
+        return EPERM;
+    }
 }
 
 ErrCode Service::AppIncrementalFileReady(const std::string &fileName, UniqueFd fd, UniqueFd manifestFd, int32_t errCode)
@@ -750,9 +789,6 @@ ErrCode Service::AppIncrementalFileReady(const std::string &fileName, UniqueFd f
                                                                                        move(manifestFd), errCode);
             FileReadyRadarReport(callerName, fileName, errCode, IServiceReverseType::Scenario::RESTORE);
             return BError(BError::Codes::OK);
-        }
-        if (fileName == BConstants::EXT_BACKUP_MANAGE) {
-            fd = session_->OnBundleExtManageInfo(callerName, move(fd));
         }
         fdFlag = (fd < 0 || manifestFd < 0) ? true : false;
         fdFlag ? session_->GetServiceReverseProxy()->IncrementalBackupOnFileReadyWithoutFd(callerName, fileName,

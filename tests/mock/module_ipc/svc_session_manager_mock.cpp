@@ -91,10 +91,9 @@ bool SvcSessionManager::SetTimeoutValue(const std::string &bundleName, uint32_t 
     return false;
 }
 
-UniqueFd SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, UniqueFd fd)
+void SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
     GTEST_LOG_(INFO) << "OnBundleExtManageInfo";
-    return UniqueFd(-1);
 }
 
 void SvcSessionManager::RemoveExtInfo(const string &bundleName)

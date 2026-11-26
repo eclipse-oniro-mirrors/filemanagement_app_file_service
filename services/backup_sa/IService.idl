@@ -24,6 +24,7 @@ sequenceable OHOS.FileManagement.Backup.StatInfo;
 sequenceable OHOS.FileManagement.Backup.AncoScanResult;
 sequenceable OHOS.FileManagement.Backup.AncoRestoreResult;
 sequenceable BackupPathInfo..OHOS.FileManagement.Backup.BPathInfo;
+sequenceable BackupFileInfo..OHOS.FileManagement.Backup.FileOpenResult;
 rawdata OHOS.FileManagement.Backup.BStringRawData;
 interface OHOS.FileManagement.Backup.IService{
     [ipccode 39] void InitRestoreSession([in] IServiceReverse reverseIpcRemoteObject);
@@ -106,4 +107,6 @@ interface OHOS.FileManagement.Backup.IService{
     [ipccode 61, ipcincapacity 131071] void GetIncrementalFileHandles([in] String bundleName, [in] BStringRawData fileNames);
     [ipccode 62, ipcincapacity 131071] void AppFileReadysWithoutFd([in] BStringRawData fileNames, [in] int[] errCodes);
     [ipccode 63, ipcincapacity 131071] void AppFileReadys([in] BStringRawData fileNames, [in] FileDescriptor[] fds, [in] int[] errCodes);
+    [ipccode 64] void AppExtManageInfo([in] FileOpenResult openResult, [in] int fileCount);
+    [ipccode 65] void AppIncrementalExtManageInfo([in] FileOpenResult openResult, [in] int fileCount);
  }

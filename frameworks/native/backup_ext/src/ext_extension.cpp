@@ -646,14 +646,32 @@ ErrCode BackupExtExtension::HandleClear()
     }
 }
 
-ErrCode BackupExtExtension::IndexFileReady()
+ErrCode BackupExtExtension::IndexFileReady(int32_t fileCount)
 {
     int32_t err = 0;
     appStatistic_->manageJsonSize_ = BFile::GetFileSize(INDEX_FILE_BACKUP, err);
     if (err != 0) {
         HILOGE("get index size fail err:%{public}d", err);
     }
-    return ReportNormalAppFileReady(string(BConstants::EXT_BACKUP_MANAGE), INDEX_FILE_BACKUP.data());
+    auto proxy = ServiceClient::GetInstance();
+    if (proxy == nullptr) {
+        HILOGE("ServiceClient is null");
+        return static_cast<int32_t>(BError::Codes::EXT_CLIENT_IS_NULL);
+    }
+    std::string newPath = BExcepUltils::Canonicalize(INDEX_FILE_BACKUP.data());
+    UniqueFd fd(open(newPath.data(), O_RDONLY | O_UNCACHE));
+    if (fd < 0) {
+        HILOGE("open manage.json failed, err:%{public}d", errno);
+        return proxy->AppExtManageInfo(FileOpenResult(errno), fileCount);
+    }
+    ErrCode reportRs = proxy->AppExtManageInfo(FileOpenResult(ERR_OK, std::move(fd)), fileCount);
+    if (SUCCEEDED(reportRs)) {
+        auto ret = RemoveFile(newPath);
+        HILOGD("RemoveFile result:%{public}d, newPath:%{public}s", ret, newPath.c_str());
+    } else {
+        HILOGW("Report manage.json failed, ret: %{public}d", reportRs);
+    }
+    return reportRs;
 }
 
 void BackupExtExtension::ClearNoPermissionFiles(TarMap &pkgInfo, vector<std::string> &noPermissionFiles)
@@ -2422,19 +2440,19 @@ ErrCode BackupExtExtension::IncrementalAllFileReady(const TarMap &pkgInfo,
 
     string file = GetReportFileName(string(INDEX_FILE_INCREMENTAL_BACKUP).append("all"));
     BFile::WriteFile(file, srcFiles);
-    int fdval = OpenFileWithFDSan(INDEX_FILE_BACKUP);
-    int manifestFdval = OpenFileWithFDSan(file);
-    ErrCode ret = (fdval < 0 || manifestFdval < 0) ?
-            proxy->AppIncrementalFileReadyWithoutFd(string(BConstants::EXT_BACKUP_MANAGE), ERR_OK) :
-            proxy->AppIncrementalFileReady(string(BConstants::EXT_BACKUP_MANAGE), fdval, manifestFdval, ERR_OK);
+    UniqueFd fdval(open(INDEX_FILE_BACKUP.data(), O_RDONLY));
+    UniqueFd manifestFdval(open(file.data(), O_RDONLY));
+    int32_t fileCount = static_cast<int32_t>(correctedPkgInfo.size());
+    ErrCode ret = (fdval < 0 || manifestFdval < 0)
+                      ? proxy->AppIncrementalExtManageInfo(FileOpenResult(errno), fileCount)
+                      : proxy->AppIncrementalExtManageInfo(
+                            FileOpenResult(ERR_OK, std::move(fdval), std::move(manifestFdval)), fileCount);
     if (SUCCEEDED(ret)) {
         HILOGI("IncrementalAllFileReady successfully");
         RemoveFile(file);
     } else {
         HILOGI("successfully but the IncrementalAllFileReady interface fails to be invoked: %{public}d", ret);
     }
-    CloseFileWithFDSan(fdval);
-    CloseFileWithFDSan(manifestFdval);
     return ret;
 }
 

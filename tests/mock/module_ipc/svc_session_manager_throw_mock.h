@@ -35,7 +35,7 @@ public:
     virtual IServiceReverseType::Scenario GetScenario() = 0;
     virtual bool OnBundleFileReady(const std::string &, const std::string &) = 0;
     virtual bool SetTimeoutValue(const std::string &, uint32_t) = 0;
-    virtual UniqueFd OnBundleExtManageInfo(const std::string &, UniqueFd) = 0;
+    virtual void OnBundleExtManageInfo(const std::string &, int32_t) = 0;
     virtual void RemoveExtInfo(const std::string &) = 0;
     virtual wptr<SvcBackupConnection> GetExtConnection(const BundleName &) = 0;
     virtual void ReplaceExtConnection(const BundleName &) = 0;
@@ -129,7 +129,7 @@ public:
     MOCK_METHOD(sptr<IServiceReverse>, GetServiceReverseProxy, ());
     MOCK_METHOD(IServiceReverseType::Scenario, GetScenario, ());
     MOCK_METHOD(bool, OnBundleFileReady, (const std::string &, const std::string &));
-    MOCK_METHOD(UniqueFd, OnBundleExtManageInfo, (const std::string &, UniqueFd));
+    MOCK_METHOD(void, OnBundleExtManageInfo, (const std::string &, int32_t));
     MOCK_METHOD(void, RemoveExtInfo, (const std::string &));
     MOCK_METHOD(wptr<SvcBackupConnection>, GetExtConnection, (const BundleName &));
     MOCK_METHOD(void, ReplaceExtConnection, (const BundleName &));

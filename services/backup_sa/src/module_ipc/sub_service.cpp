@@ -398,9 +398,6 @@ ErrCode Service::AppFileReady(const string &fileName, UniqueFd fd, int32_t errCo
             HILOGE("AppFileReady error, filename is not valid, fileName:%{public}s", GetAnonyPath(fileName).c_str());
             return BError(BError::Codes::SA_INVAL_ARG);
         }
-        if (fileName == BConstants::EXT_BACKUP_MANAGE) {
-            fd = session_->OnBundleExtManageInfo(callerName, move(fd));
-        }
         bool fdFlag = fd < 0 ? true : false;
         fdFlag ? session_->GetServiceReverseProxy()->BackupOnFileReadyWithoutFd(callerName, fileName, errCode)
                : session_->GetServiceReverseProxy()->BackupOnFileReady(callerName, fileName, move(fd), errCode);
@@ -417,6 +414,44 @@ ErrCode Service::AppFileReady(const string &fileName, UniqueFd fd, int32_t errCo
         return BError(BError::Codes::OK);
     } catch (const BError &e) {
         return e.GetCode(); // 任意异常产生，终止监听该任务
+    } catch (...) {
+        HILOGE("Unexpected exception");
+        return EPERM;
+    }
+}
+
+ErrCode Service::AppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    try {
+        if (session_ == nullptr) {
+            HILOGE("AppExtManageInfo error, session is empty");
+            return BError(BError::Codes::SA_INVAL_ARG);
+        }
+        string callerName;
+        ErrCode ret = VerifyCallerAndGetCallerName(callerName);
+        if (ret != ERR_OK) {
+            HILOGE("AppExtManageInfo error, Get bundle name failed, ret:%{public}d", ret);
+            return ret;
+        }
+        UniqueFd manageFd(openResult.GetReleasedFd());
+        session_->OnBundleExtManageInfo(callerName, fileCount);
+        string fileName = string(BConstants::EXT_BACKUP_MANAGE);
+        bool fdFlag = manageFd < 0 ? true : false;
+        fdFlag ? session_->GetServiceReverseProxy()->BackupOnFileReadyWithoutFd(callerName, fileName, ERR_OK)
+               : session_->GetServiceReverseProxy()->BackupOnFileReady(callerName, fileName, move(manageFd), ERR_OK);
+        if (session_->OnBundleFileReady(callerName, fileName)) {
+            ret = HandleCurBundleFileReady(callerName, fileName, false);
+            if (ret != ERR_OK) {
+                HILOGE("Handle current bundle file failed, bundleName:%{public}s, fileName:%{public}s",
+                    callerName.c_str(), GetAnonyPath(fileName).c_str());
+                return ret;
+            }
+        }
+        OnAllBundlesFinished(BError(BError::Codes::OK));
+        return BError(BError::Codes::OK);
+    } catch (const BError &e) {
+        return e.GetCode();
     } catch (...) {
         HILOGE("Unexpected exception");
         return EPERM;

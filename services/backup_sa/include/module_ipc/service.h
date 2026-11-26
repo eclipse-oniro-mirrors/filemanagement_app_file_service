@@ -71,6 +71,9 @@ public:
         const std::string &bundleName, UniqueFd fd, int32_t errCode);
     ErrCode AppFileReadyWithoutFd(const std::string &fileName, int32_t errCode) override;
     ErrCode DefaultAppFileReadyWithoutFd(const std::string &fileName, const std::string &bundleName, int32_t errCode);
+    ErrCode AppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount) override;
+    ErrCode AppIncrementalExtManageInfo(const FileOpenResult &openResult, int32_t fileCount) override;
+    ErrCode DefaultAppExtManageInfo(const std::string &bundleName, UniqueFd fd, int32_t fileCount);
     ErrCode AppFileReadys(const BStringRawData &fileNamesRD,
         const std::vector<int> &fds, const std::vector<int> &errCodes) override;
     ErrCode AppFileReadyWithoutFd(const std::string &fileName, const std::string &filePath,

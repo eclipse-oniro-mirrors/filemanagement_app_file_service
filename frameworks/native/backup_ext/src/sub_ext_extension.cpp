@@ -1903,7 +1903,7 @@ void BackupExtExtension::DoBackupTask()
     HILOGI("supportWithoutTar is, %{public}d", GetSupportWithoutTar());
     int ret = DoBackupTaskCore(allFiles);
     WaitforFdAppendComplete(allFiles);
-    int indexRet = IndexFileReady(); // 无需WaitToSendFd，sendRate=0时克隆实际还可以继续接收数据
+    int indexRet = IndexFileReady(static_cast<int32_t>(allFiles.size())); // 无需WaitToSendFd，sendRate=0时克隆实际还可以继续接收数据
     if (indexRet != ERR_OK) {
         HILOGE("report app file ready fail, err=%{public}d", indexRet);
         ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);

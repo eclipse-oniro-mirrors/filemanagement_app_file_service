@@ -333,12 +333,19 @@ ErrCode MigrateManager::IndexFileReady(const std::string &bundleName)
         HILOGE("GetScanInstance failed");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
+    // 必须在GetIndexFile之前赋值，GetIndexFile内会清空allFiles_
+    int32_t fileCount = instance ? static_cast<int32_t>(instance->allFiles_.size()) : 0;
     auto err = enhanceService->GetIndexFile(bundleName, managePath, instance);
     appStatistic_->manageJsonSize_ = BFile::GetFileSize(managePath, err);
     if (err != 0) {
         HILOGE("get index size fail err:%{public}d", err);
     }
-    return ReportAppFileReady(bundleName, string(BConstants::EXT_BACKUP_MANAGE), managePath, true);
+    UniqueFd manageFd(BConstants::INVALID_FD_NUM);
+    err = enhanceService->DefaultOpenFile(bundleName, managePath, manageFd);
+    if (err != 0) {
+        HILOGE("open manage.json fail err:%{public}d", err);
+    }
+    return servicePtr_->DefaultAppExtManageInfo(bundleName, std::move(manageFd), fileCount);
 }
 
 void MigrateManager::DoPacket(const string &bundleName)

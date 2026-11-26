@@ -195,6 +195,11 @@ ErrCode Service::StartCleanData(int triggerType, unsigned int writeSize, unsigne
 {
     return BError(BError::Codes::OK);
 }
+
+ErrCode Service::AppIncrementalExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    return BError(BError::Codes::OK);
+}
 }
 
 class BThreadPool {
