@@ -2367,9 +2367,6 @@ ErrCode BackupExtExtension::IncrementalBigFileReady(TarMap &pkgInfo,
     int fdNum = 0;
     vector<string> noPermissionFiles;
     for (const auto &item : pkgInfo) {
-        if (item.first.empty()) {
-            continue;
-        }
         auto [path, sta, isBeforeTar] = item.second;
         int32_t errCode = ERR_OK;
         WaitToSendFd(startTime, fdNum);
@@ -2446,7 +2443,7 @@ ErrCode BackupExtExtension::IncrementalAllFileReady(const TarMap &pkgInfo,
     ErrCode ret = (fdval < 0 || manifestFdval < 0)
                       ? proxy->AppIncrementalExtManageInfo(FileOpenResult(errno), fileCount)
                       : proxy->AppIncrementalExtManageInfo(
-                            FileOpenResult(ERR_OK, std::move(fdval), std::move(manifestFdval)), fileCount);
+                          FileOpenResult(ERR_OK, std::move(fdval), std::move(manifestFdval)), fileCount);
     if (SUCCEEDED(ret)) {
         HILOGI("IncrementalAllFileReady successfully");
         RemoveFile(file);

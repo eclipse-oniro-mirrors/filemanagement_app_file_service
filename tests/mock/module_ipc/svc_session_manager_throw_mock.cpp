@@ -59,7 +59,7 @@ bool SvcSessionManager::SetTimeoutValue(const std::string &bundleName, uint32_t 
     return false;
 }
 
-void SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
+ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
     return BackupSvcSessionManager::session->OnBundleExtManageInfo(bundleName, fileCount);
 }

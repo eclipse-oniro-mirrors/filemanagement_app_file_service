@@ -34,5 +34,8 @@ const std::string MANAGE_JSON = "manage.json";
 const std::string FILE_NAME = "1.tar";
 constexpr int32_t SERVICE_ID = 5203;
 
+// 独立 SvcSessionManager mock 中 OnBundleExtManageInfo 的返回值，默认 OK，可被用例改写
+extern int32_t g_extManageInfoRet;
+
 } // namespace OHOS::FileManagement::Backup
 #endif // OHOS_FILEMGMT_TEST_COMMON_H

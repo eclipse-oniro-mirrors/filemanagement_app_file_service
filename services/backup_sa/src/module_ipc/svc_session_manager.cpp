@@ -246,9 +246,17 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
         return true;
     } else if (impl_.scenario == IServiceReverseType::Scenario::BACKUP) {
         if (!fileName.empty() && fileName != BConstants::EXT_BACKUP_MANAGE) {
-            it->second.backupPendingFileCount++;
+            if (it->second.backupPendingFileCount < INT32_MAX) {
+                it->second.backupPendingFileCount++;
+            } else {
+                HILOGE("Pending file count reaches the upper limit, bundleName:%{public}s", bundleName.c_str());
+            }
         } else if (fileName.empty()) {
             it->second.receExtAppDone = true;
+            if (it->second.backupPendingFileCount > 0) {
+                HILOGW("Pending file count is not consumed, count:%{public}d, bundleName:%{public}s",
+                    it->second.backupPendingFileCount, bundleName.c_str());
+            }
         }
         HILOGD(
             "Condition met: receExtManageJson=%{public}s, backupPendingFileCount=%{public}d, receExtAppDone=%{public}s",
@@ -256,6 +264,10 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
             it->second.backupPendingFileCount,
             it->second.receExtAppDone ? "true" : "false");
         if (it->second.receExtManageJson && it->second.backupPendingFileCount <= 0 && it->second.receExtAppDone) {
+            if (it->second.backupPendingFileCount < 0) {
+                HILOGW("Pending file count is unmatched, count:%{public}d, bundleName:%{public}s",
+                    it->second.backupPendingFileCount, bundleName.c_str());
+            }
             HILOGI("The bundle manage json info and file info support current app done, bundle:%{public}s",
                 bundleName.c_str());
             it->second.isBundleFinished = true;
@@ -266,15 +278,19 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
     return false;
 }
 
-void SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
+ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
     if (!impl_.clientToken) {
         HILOGE("No caller token was specified, bundleName:%{public}s", bundleName.c_str());
-        return;
+        return BError(BError::Codes::SA_INVAL_ARG, "No caller token was specified");
     }
     if (impl_.scenario != IServiceReverseType::Scenario::BACKUP) {
         HILOGE("Invalid Scenario, bundleName:%{public}s", bundleName.c_str());
-        return;
+        return BError(BError::Codes::SA_INVAL_ARG, "Invalid scenario");
+    }
+    if (fileCount < 0) {
+        HILOGE("Invalid manage.json file count:%{public}d, bundleName:%{public}s", fileCount, bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "Invalid manage.json file count");
     }
 
     HILOGI("manage.json file count:%{public}d, bundle:%{public}s", fileCount, bundleName.c_str());
@@ -282,12 +298,18 @@ void SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t 
     auto [findBundleSuc, it] = GetBackupExtNameMap(bundleName);
     if (!findBundleSuc) {
         HILOGE("BackupExtNameMap can not find the bundle:%{public}s", bundleName.c_str());
-        return;
+        return BError(BError::Codes::SA_INVAL_ARG, "Bundle not found");
+    }
+    int64_t remainCount = static_cast<int64_t>(it->second.backupPendingFileCount) - static_cast<int64_t>(fileCount);
+    if (remainCount < INT32_MIN) {
+        HILOGE("Pending file count underflow, bundleName:%{public}s", bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "Pending file count underflow");
     }
     it->second.receExtManageJson = true;
-    it->second.backupPendingFileCount -= fileCount;
+    it->second.backupPendingFileCount = static_cast<int32_t>(remainCount);
     HILOGI("manage.json received, remaining count:%{public}d, bundle:%{public}s",
         it->second.backupPendingFileCount, bundleName.c_str());
+    return BError(BError::Codes::OK);
 }
 
 void SvcSessionManager::RemoveExtInfo(const string &bundleName)

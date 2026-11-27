@@ -216,11 +216,10 @@ public:
      * @brief 设置backup manage.json 信息
      *
      * @param bundleName 客户端信息
-     * @param fileCount manage.json 中声明的文件数量，由 extension 端直接传入，无需 SA 端解析
- 
-     * @throw BError::Codes::SA_INVAL_ARG 获取异常
+     * @param fileCount manage.json 中声明的文件数量，由 extension 端传入，SA 端只做范围校验与计数
+     * @return BError::Codes::OK 计数更新成功；否则返回 BError::Codes::SA_INVAL_ARG
      */
-    void OnBundleExtManageInfo(const std::string &bundleName, int32_t fileCount);
+    ErrCode OnBundleExtManageInfo(const std::string &bundleName, int32_t fileCount);
 
     /**
      * @brief Remove backup extension info

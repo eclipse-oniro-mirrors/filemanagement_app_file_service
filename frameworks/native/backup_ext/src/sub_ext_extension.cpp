@@ -1220,6 +1220,10 @@ TarMap BackupExtExtension::GetIncrmentBigInfos(const vector<struct ReportFileInf
 
     TarMap bigFiles;
     for (const auto &item : files) {
+        if (item.filePath.empty()) {
+            HILOGE("Skip incremental big file with empty path");
+            continue;
+        }
         struct stat sta = {};
         if (stat(item.filePath.c_str(), &sta) != 0) {
             HILOGE("Failed to stat file %{public}s, err = %{public}d", item.filePath.c_str(), errno);
@@ -2309,44 +2313,7 @@ void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileIn
             HILOGE("DoAppendFiles: Ext extension handle have been released");
             return;
         }
-        std::unique_lock<std::mutex> lock(ptr->appendManageJsonLock_);
-        ptr->pendingAppendCount_.fetch_add(tmpFiles.size());
-        if (ptr->manageJsonFd_.Get() < 0) {
-            HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", ptr->manageJsonFd_.Get());
-            ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
-            ptr->initManageJsonCon_.notify_all();
-            return;
-        }
-        for (const auto &item : tmpFiles) {
-            Json::Value value;
-            std::string restorePath = item->GetRestorePath();
-            std::string targetPath = restorePath.empty() ? item->filePath_ : restorePath;
-            value["fileName"] = ptr->ShouldRenameToFullPathOnBackup(item) ? targetPath : item->filename_;
-            value["information"]["path"] = targetPath;
-            value["isUserTar"] =
-                item->isBigFile_ &&
-                BJsonEntityExtManage::CheckUserTar(item->filePath_, item->sta_, item->isAncoFile_, isSupportWithoutTar);
-            value["isBigFile"] = item->isBigFile_;
-            value["isLongPath"] = item->isLongPath_;
-            value["information"]["stat"] = BJsonEntityExtManage::Stat2JsonValue(item->sta_);
-            Json::StreamWriterBuilder builder;
-            builder["commentStyle"] = "None";
-            builder["indentation"] = "";
-            std::string jsonContent = Json::writeString(builder, value);
-            if (ptr->isFirstWrite_) {
-                ptr->isFirstWrite_.store(false);
-            } else {
-                jsonContent = ',' + jsonContent;
-            }
-            jsonContent += '\n';
-            ssize_t writeLen = write(ptr->manageJsonFd_.Get(), jsonContent.data(), jsonContent.size());
-            if (writeLen < 0 || writeLen != static_cast<ssize_t>(jsonContent.size())) {
-                HILOGE("DoAppendFiles: write failed, err=%{public}d, written=%{public}zd, expected=%{public}zu", errno,
-                       writeLen, jsonContent.size());
-                ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
-            }
-        }
-        ptr->initManageJsonCon_.notify_all();
+        ptr->AppendFilesToManageJson(tmpFiles, ret, isSupportWithoutTar);
     };
     manageJsonFilePool_.AddTask([task]() {
         try {
@@ -2355,6 +2322,54 @@ void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileIn
             HILOGE("DoAppendFiles: Failed to add task to thread pool");
         }
     });
+}
+
+void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret,
+                                                 bool isSupportWithoutTar)
+{
+    std::unique_lock<std::mutex> lock(appendManageJsonLock_);
+    pendingAppendCount_.fetch_add(tmpFiles.size());
+    if (manageJsonFd_.Get() < 0) {
+        HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
+        ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
+        initManageJsonCon_.notify_all();
+        return;
+    }
+    for (const auto &item : tmpFiles) {
+        AppendFileToManageJson(item, ret, isSupportWithoutTar);
+    }
+    initManageJsonCon_.notify_all();
+}
+
+void BackupExtExtension::AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, int &ret,
+                                                bool isSupportWithoutTar)
+{
+    Json::Value value;
+    std::string restorePath = item->GetRestorePath();
+    std::string targetPath = restorePath.empty() ? item->filePath_ : restorePath;
+    value["fileName"] = ShouldRenameToFullPathOnBackup(item) ? targetPath : item->filename_;
+    value["information"]["path"] = targetPath;
+    value["isUserTar"] = item->isBigFile_ &&
+        BJsonEntityExtManage::CheckUserTar(item->filePath_, item->sta_, item->isAncoFile_, isSupportWithoutTar);
+    value["isBigFile"] = item->isBigFile_;
+    value["isLongPath"] = item->isLongPath_;
+    value["information"]["stat"] = BJsonEntityExtManage::Stat2JsonValue(item->sta_);
+    Json::StreamWriterBuilder builder;
+    builder["commentStyle"] = "None";
+    builder["indentation"] = "";
+    std::string jsonContent = Json::writeString(builder, value);
+    if (isFirstWrite_) {
+        isFirstWrite_.store(false);
+    } else {
+        jsonContent = ',' + jsonContent;
+    }
+    jsonContent += '\n';
+    ssize_t writeLen = write(manageJsonFd_.Get(), jsonContent.data(), jsonContent.size());
+    if (writeLen < 0 || writeLen != static_cast<ssize_t>(jsonContent.size())) {
+        HILOGE("DoAppendFiles: write failed, err=%{public}d, written=%{public}zd, expected=%{public}zu", errno,
+               writeLen, jsonContent.size());
+        ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
+    }
 }
 
 void BackupExtExtension::WaitforFdAppendComplete(std::vector<std::shared_ptr<IFileInfo>> &files)

@@ -61,7 +61,7 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
     return BSvcSessionManager::sessionManager->OnBundleFileReady(bundleName, fileName);
 }
 
-void SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
+ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
     return BSvcSessionManager::sessionManager->OnBundleExtManageInfo(bundleName, fileCount);
 }

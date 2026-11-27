@@ -181,6 +181,11 @@ ErrCode Service::AppIncrementalExtManageInfo(const FileOpenResult &openResult, i
     return BError(BError::Codes::OK);
 }
 
+ErrCode Service::DoAppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount, bool isIncBackup)
+{
+    return BError(BError::Codes::OK);
+}
+
 class BService {
 public:
     virtual bool VerifyDataClone() = 0;

@@ -1479,4 +1479,177 @@ HWTEST_F(ServiceTest, Service_SleepForDelayTime_Test, testing::ext::TestSize.Lev
     EXPECT_NE(servicePtr_->session_, nullptr);
     GTEST_LOG_(INFO) << "ServiceTest-end Service_SleepForDelayTime_Test";
 }
+
+/**
+ * @tc.number: SUB_Service_AppExtManageInfo_0100
+ * @tc.name: SUB_Service_AppExtManageInfo_0100
+ * @tc.desc: 测试 AppExtManageInfo 接口
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceTest, SUB_Service_AppExtManageInfo_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_AppExtManageInfo_0100";
+    try {
+        EXPECT_TRUE(servicePtr_ != nullptr);
+        EXPECT_EQ(Init(IServiceReverseType::Scenario::BACKUP), BError(BError::Codes::OK).GetCode());
+        ASSERT_NE(servicePtr_->session_, nullptr);
+        servicePtr_->session_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+        const int32_t fileCount = 2;
+
+        UniqueFd fd(open("/dev/null", O_RDONLY));
+        ASSERT_GE(fd.Get(), 0);
+        auto ret = servicePtr_->AppExtManageInfo(FileOpenResult(ERR_OK, std::move(fd)), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::OK).GetCode());
+
+        // 打开失败：错误码透传给 reverse 侧并返回失败
+        ret = servicePtr_->AppExtManageInfo(FileOpenResult(EPERM), fileCount);
+        EXPECT_EQ(ret, EPERM);
+
+        // errCode 为 OK 但句柄无效
+        ret = servicePtr_->AppExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // session 拒绝更新（如场景不符）：直接返回错误码，不上报 manage.json
+        UniqueFd rejectFd(open("/dev/null", O_RDONLY));
+        ASSERT_GE(rejectFd.Get(), 0);
+        g_extManageInfoRet = BError(BError::Codes::SA_INVAL_ARG).GetCode();
+        ret = servicePtr_->AppExtManageInfo(FileOpenResult(ERR_OK, std::move(rejectFd)), fileCount);
+        g_extManageInfoRet = BError(BError::Codes::OK).GetCode();
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // session 为空
+        auto sessionTmp = servicePtr_->session_;
+        servicePtr_->session_ = nullptr;
+        ret = servicePtr_->AppExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        servicePtr_->session_ = sessionTmp;
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by AppExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_AppExtManageInfo_0100";
+}
+
+/**
+ * @tc.number: SUB_Service_DefaultAppExtManageInfo_0100
+ * @tc.name: SUB_Service_DefaultAppExtManageInfo_0100
+ * @tc.desc: 测试 DefaultAppExtManageInfo 接口
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceTest, SUB_Service_DefaultAppExtManageInfo_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_DefaultAppExtManageInfo_0100";
+    try {
+        EXPECT_TRUE(servicePtr_ != nullptr);
+        EXPECT_EQ(Init(IServiceReverseType::Scenario::BACKUP), BError(BError::Codes::OK).GetCode());
+        ASSERT_NE(servicePtr_->session_, nullptr);
+        servicePtr_->session_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+        const int32_t fileCount = 2;
+
+        UniqueFd fd(open("/dev/null", O_RDONLY));
+        ASSERT_GE(fd.Get(), 0);
+        auto ret = servicePtr_->DefaultAppExtManageInfo(BUNDLE_NAME, std::move(fd), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::OK).GetCode());
+
+        // 非法句柄直接返回参数错误，不上报也不扣减计数
+        ret = servicePtr_->DefaultAppExtManageInfo(BUNDLE_NAME, UniqueFd(-1), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // session 拒绝更新（如场景不符）：直接返回错误码，不上报 manage.json
+        UniqueFd rejectFd(open("/dev/null", O_RDONLY));
+        ASSERT_GE(rejectFd.Get(), 0);
+        g_extManageInfoRet = BError(BError::Codes::SA_INVAL_ARG).GetCode();
+        ret = servicePtr_->DefaultAppExtManageInfo(BUNDLE_NAME, std::move(rejectFd), fileCount);
+        g_extManageInfoRet = BError(BError::Codes::OK).GetCode();
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // session 为空
+        auto sessionTmp = servicePtr_->session_;
+        servicePtr_->session_ = nullptr;
+        UniqueFd nullSessionFd(open("/dev/null", O_RDONLY));
+        ret = servicePtr_->DefaultAppExtManageInfo(BUNDLE_NAME, std::move(nullSessionFd), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        servicePtr_->session_ = sessionTmp;
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by DefaultAppExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_DefaultAppExtManageInfo_0100";
+}
+
+/**
+ * @tc.number: SUB_Service_MigrateIndexFileReady_0100
+ * @tc.name: SUB_Service_MigrateIndexFileReady_0100
+ * @tc.desc: 测试 MigrateManager::IndexFileReady 接口
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceTest, SUB_Service_MigrateIndexFileReady_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateIndexFileReady_0100";
+    try {
+        EXPECT_TRUE(servicePtr_ != nullptr);
+        EXPECT_EQ(Init(IServiceReverseType::Scenario::BACKUP), BError(BError::Codes::OK).GetCode());
+        ASSERT_NE(servicePtr_->session_, nullptr);
+        servicePtr_->session_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+
+        sptr<MigrateManager> migrate =
+            sptr<MigrateManager>(new MigrateManager(wptr<Service>(servicePtr_), BUNDLE_NAME, 100));
+        ASSERT_NE(migrate, nullptr);
+        migrate->instanceMap_[BUNDLE_NAME] = std::make_shared<ScanResultManager>();
+
+        // 正常路径：打开成功、上报完成后删除 manage.json
+        EXPECT_CALL(*mockEnhanceService, GetIndexFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_CALL(*mockEnhanceService, DefaultOpenFile(_, _, _))
+            .WillOnce(Invoke([](const std::string &, const std::string &, UniqueFd &fd) {
+                fd = UniqueFd(open("/dev/null", O_RDONLY));
+                return 0;
+            }));
+        EXPECT_CALL(*mockEnhanceService, RemoveFile(_, _)).WillOnce(Return(true));
+        EXPECT_EQ(migrate->IndexFileReady(BUNDLE_NAME), BError(BError::Codes::OK).GetCode());
+
+        // 打开失败：返回错误码，不上报也不删除
+        EXPECT_CALL(*mockEnhanceService, GetIndexFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_CALL(*mockEnhanceService, DefaultOpenFile(_, _, _)).WillOnce(Return(-1));
+        EXPECT_EQ(migrate->IndexFileReady(BUNDLE_NAME), -1);
+
+        // 打开成功但句柄无效：返回参数错误
+        EXPECT_CALL(*mockEnhanceService, GetIndexFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_CALL(*mockEnhanceService, DefaultOpenFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_EQ(migrate->IndexFileReady(BUNDLE_NAME), BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // service 已释放：promote 失败直接返回参数错误
+        sptr<MigrateManager> releasedMigrate =
+            sptr<MigrateManager>(new MigrateManager(wptr<Service>(), BUNDLE_NAME, 100));
+        ASSERT_NE(releasedMigrate, nullptr);
+        EXPECT_CALL(*mockEnhanceService, GetIndexFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_CALL(*mockEnhanceService, DefaultOpenFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_EQ(releasedMigrate->IndexFileReady(BUNDLE_NAME), BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // 上报失败：错误码透传，且不再删除 manage.json
+        EXPECT_CALL(*mockEnhanceService, GetIndexFile(_, _, _)).WillOnce(Return(0));
+        EXPECT_CALL(*mockEnhanceService, DefaultOpenFile(_, _, _))
+            .WillOnce(Invoke([](const std::string &, const std::string &, UniqueFd &fd) {
+                fd = UniqueFd(open("/dev/null", O_RDONLY));
+                return 0;
+            }));
+        EXPECT_CALL(*mockEnhanceService, RemoveFile(_, _)).Times(0);
+        g_extManageInfoRet = BError(BError::Codes::SA_INVAL_ARG).GetCode();
+        ErrCode reportRet = migrate->IndexFileReady(BUNDLE_NAME);
+        g_extManageInfoRet = BError(BError::Codes::OK).GetCode();
+        EXPECT_EQ(reportRet, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateIndexFileReady.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateIndexFileReady_0100";
+}
 } // namespace OHOS::FileManagement::Backup

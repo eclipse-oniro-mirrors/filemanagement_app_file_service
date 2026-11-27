@@ -820,6 +820,11 @@ private:
     ErrCode UpdateNormalAppSendRate(const std::string &bundleName, int32_t sendRate, bool &result);
 
     ErrCode HandleCurBundleFileReady(const std::string &bundleName, const std::string &fileName, bool isIncBackup);
+    ErrCode DoAppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount, bool isIncBackup);
+    void ReportExtManageInfoWithoutFd(const std::string &bundleName, const std::string &fileName, int32_t errCode,
+                                      bool isIncBackup);
+    void ReportExtManageInfo(const std::string &bundleName, const std::string &fileName, UniqueFd manageFd,
+                             UniqueFd manifestFd, bool isIncBackup);
 
     ErrCode HandleCurAppDone(ErrCode errCode, const std::string &bundleName, bool isIncBackup);
 

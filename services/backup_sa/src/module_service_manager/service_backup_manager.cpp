@@ -308,12 +308,16 @@ ErrCode Service::DefaultAppExtManageInfo(const std::string &bundleName, UniqueFd
             HILOGE("DefaultAppExtManageInfo error, session is empty");
             return BError(BError::Codes::SA_INVAL_ARG);
         }
-        session_->OnBundleExtManageInfo(bundleName, fileCount);
+        if (fd < 0) {
+            HILOGE("DefaultAppExtManageInfo invalid manage.json fd, bundleName:%{public}s", bundleName.c_str());
+            return BError(BError::Codes::SA_INVAL_ARG);
+        }
+        ErrCode ret = session_->OnBundleExtManageInfo(bundleName, fileCount);
+        if (ret != ERR_OK) {
+            return ret;
+        }
         string fileName = string(BConstants::EXT_BACKUP_MANAGE);
-        bool fdFlag = fd < 0 ? true : false;
-        fdFlag ? session_->GetServiceReverseProxy()->BackupOnFileReadyWithoutFd(bundleName, fileName, ERR_OK) :
-                 session_->GetServiceReverseProxy()->BackupOnFileReady(bundleName, fileName, std::move(fd), ERR_OK);
-        ErrCode ret = ERR_OK;
+        session_->GetServiceReverseProxy()->BackupOnFileReady(bundleName, fileName, std::move(fd), ERR_OK);
         if (session_->OnBundleFileReady(bundleName, fileName)) {
             ret = HandleCurBundleFileReady(bundleName, fileName, false);
             if (ret != ERR_OK) {

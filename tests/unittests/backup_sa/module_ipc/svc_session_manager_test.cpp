@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <cstdint>
 #include <cstdio>
 #include <gtest/gtest.h>
 #include <string>
@@ -398,20 +399,20 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_OnBundleExtManageInfo_0100
 {
     GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_OnBundleExtManageInfo_0100";
     EXPECT_TRUE(sessionManagerPtr_ != nullptr);
-    // clientToken 未设置，提前返回，不修改 backupPendingFileCount
+    // clientToken 未设置，返回参数错误且不修改 backupPendingFileCount
     sessionManagerPtr_->impl_.clientToken = 0;
     sessionManagerPtr_->impl_.backupExtNameMap.clear();
     sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
     sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount = 0;
-    sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 1);
+    EXPECT_EQ(sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 1), BError(BError::Codes::SA_INVAL_ARG).GetCode());
     EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount, 0);
     EXPECT_FALSE(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].receExtManageJson);
 
-    // scenario 非 BACKUP，提前返回
+    // scenario 非 BACKUP，返回参数错误
     sessionManagerPtr_->impl_.clientToken = CLIENT_TOKEN_ID;
     sessionManagerPtr_->impl_.scenario = IServiceReverseType::Scenario::RESTORE;
     sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount = 0;
-    sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 1);
+    EXPECT_EQ(sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 1), BError(BError::Codes::SA_INVAL_ARG).GetCode());
     EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount, 0);
     EXPECT_FALSE(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].receExtManageJson);
 
@@ -423,11 +424,100 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_OnBundleExtManageInfo_0100
     EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount, 0);
     EXPECT_TRUE(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].receExtManageJson);
 
-    // bundle 不存在时不应崩溃
+    // bundle 不存在时返回参数错误
     sessionManagerPtr_->impl_.backupExtNameMap.clear();
-    sessionManagerPtr_->OnBundleExtManageInfo("notExistBundle", 1);
-    EXPECT_TRUE(true);
+    EXPECT_EQ(sessionManagerPtr_->OnBundleExtManageInfo("notExistBundle", 1),
+        BError(BError::Codes::SA_INVAL_ARG).GetCode());
     GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_OnBundleExtManageInfo_0100";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_OnBundleExtManageInfo_0102
+ * @tc.name: SUB_backup_sa_session_OnBundleExtManageInfo_0102
+ * @tc.desc: 测试 OnBundleExtManageInfo 对非法文件数量的校验
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_OnBundleExtManageInfo_0102, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_OnBundleExtManageInfo_0102";
+    EXPECT_TRUE(sessionManagerPtr_ != nullptr);
+    sessionManagerPtr_->impl_.clientToken = CLIENT_TOKEN_ID;
+    sessionManagerPtr_->impl_.scenario = IServiceReverseType::Scenario::BACKUP;
+    sessionManagerPtr_->impl_.backupExtNameMap.clear();
+    sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+    auto &extInfo = sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME];
+    extInfo.backupPendingFileCount = 2;
+
+    // 负数文件数量被拒绝，计数与完成标记均不变
+    EXPECT_EQ(sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, -1),
+        BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    EXPECT_EQ(extInfo.backupPendingFileCount, 2);
+    EXPECT_FALSE(extInfo.receExtManageJson);
+
+    // 不设人为上限：fileCount 取 int32 最大值时按 int64 差值处理，不产生有符号溢出
+    sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, INT32_MAX);
+    EXPECT_EQ(extInfo.backupPendingFileCount, static_cast<int32_t>(static_cast<int64_t>(2) - INT32_MAX));
+    EXPECT_TRUE(extInfo.receExtManageJson);
+
+    // 差值超出 int32 下界时被拒绝，计数与完成标记均不变
+    extInfo.backupPendingFileCount = -2;
+    extInfo.receExtManageJson = false;
+    EXPECT_EQ(sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, INT32_MAX),
+        BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    EXPECT_EQ(extInfo.backupPendingFileCount, -2);
+    EXPECT_FALSE(extInfo.receExtManageJson);
+
+    // fileCount 大于计数时计数允许为负，表示 extension 少报文件
+    extInfo.backupPendingFileCount = 1;
+    sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 3);
+    EXPECT_EQ(extInfo.backupPendingFileCount, -2);
+    EXPECT_TRUE(extInfo.receExtManageJson);
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_OnBundleExtManageInfo_0102";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_OnBundleExtManageInfo_0103
+ * @tc.name: SUB_backup_sa_session_OnBundleExtManageInfo_0103
+ * @tc.desc: 测试计数不匹配时备份完成判定的行为
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_OnBundleExtManageInfo_0103, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_OnBundleExtManageInfo_0103";
+    EXPECT_TRUE(sessionManagerPtr_ != nullptr);
+    sessionManagerPtr_->impl_.clientToken = CLIENT_TOKEN_ID;
+    sessionManagerPtr_->impl_.scenario = IServiceReverseType::Scenario::BACKUP;
+    sessionManagerPtr_->impl_.backupExtNameMap.clear();
+    sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+
+    // extension 多报文件：manage.json 只声明 1 个文件，实际上报 2 个，计数为 1，AppDone 后不应完成
+    EXPECT_FALSE(sessionManagerPtr_->OnBundleFileReady(BUNDLE_NAME, FILE_NAME));
+    EXPECT_FALSE(sessionManagerPtr_->OnBundleFileReady(BUNDLE_NAME, string("2.tar")));
+    sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 1);
+    EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount, 1);
+    EXPECT_FALSE(sessionManagerPtr_->OnBundleFileReady(BUNDLE_NAME, ""));
+    EXPECT_FALSE(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].isBundleFinished);
+
+    // extension 少报文件：manage.json 声明 3 个文件，实际上报 1 个，计数为负，AppDone 后应完成
+    sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+    EXPECT_FALSE(sessionManagerPtr_->OnBundleFileReady(BUNDLE_NAME, FILE_NAME));
+    sessionManagerPtr_->OnBundleExtManageInfo(BUNDLE_NAME, 3);
+    EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount, -2);
+    EXPECT_TRUE(sessionManagerPtr_->OnBundleFileReady(BUNDLE_NAME, ""));
+    EXPECT_TRUE(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].isBundleFinished);
+
+    // 计数已达 int32 上限时不再自增，避免有符号溢出
+    sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+    sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount = INT32_MAX;
+    EXPECT_FALSE(sessionManagerPtr_->OnBundleFileReady(BUNDLE_NAME, FILE_NAME));
+    EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].backupPendingFileCount, INT32_MAX);
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_OnBundleExtManageInfo_0103";
 }
 
 /**

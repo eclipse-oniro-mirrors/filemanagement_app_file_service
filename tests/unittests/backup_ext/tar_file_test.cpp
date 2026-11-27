@@ -550,4 +550,37 @@ HWTEST_F(TarFileTest, TarFile_FDSan_ErrorHandling_Test_0803, testing::ext::TestS
     }
     GTEST_LOG_(INFO) << "TarFileTest-end TarFile_FDSan_ErrorHandling_Test_0803";
 }
+
+/**
+ * @tc.number: SUB_Tar_File_Packet_EmptyPath_0100
+ * @tc.name: SUB_Tar_File_Packet_EmptyPath_0100
+ * @tc.desc: 测试 Packet 接口对空路径的过滤
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(TarFileTest, SUB_Tar_File_Packet_EmptyPath_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "TarFileTest-begin SUB_Tar_File_Packet_EmptyPath_0100";
+    try {
+        TestManager tm("SUB_Tar_File_Packet_EmptyPath_0100");
+        string root = tm.GetRootDirCurTest();
+        string srcPath = root + "/src.txt";
+        ASSERT_TRUE(SaveStringToFile(srcPath, "hello"));
+        vector<pair<string, string>> files = {{srcPath, ""}, {"", "/restore.txt"}};
+        TarMap tarMap;
+        auto reportCb = [](std::string, int) {
+            ADD_FAILURE() << "report callback should not be invoked for empty path";
+        };
+        bool ret = TarFile::GetInstance().Packet(files, "emptypath", root, tarMap, reportCb);
+        EXPECT_TRUE(ret);
+        EXPECT_EQ(tarMap.size(), 1);
+        ClearCache();
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "TarFileTest-an exception occurred by TarFile.";
+    }
+    GTEST_LOG_(INFO) << "TarFileTest-end SUB_Tar_File_Packet_EmptyPath_0100";
+}
 } // namespace OHOS::FileManagement::Backup

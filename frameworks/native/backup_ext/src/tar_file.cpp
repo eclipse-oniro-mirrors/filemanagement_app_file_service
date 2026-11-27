@@ -84,6 +84,10 @@ bool TarFile::Packet(const vector<pair<string, string>> &files,
 
     size_t index = 0;
     for (const auto &item : files) {
+        if (item.first.empty()) {
+            HILOGE("Skip packing file with empty path");
+            continue;
+        }
         int err = BError::E_PACKET;
         // item.first  = 物理路径, 用于 open/fstat/read 实际文件内容
         // item.second = restorePath, 传给 TraversalFile → AddFile,
@@ -683,12 +687,10 @@ static string FormatPaxTimeRecord(const string &key, time_t sec, long nsec)
     }
     string valueStr = key + "=" + to_string(sec) + "." + string(nsecBuf);
     size_t totalLen = valueStr.length() + SUFFIX_LENGTH;
-    while (true) {
-        size_t digits = to_string(totalLen).length();
-        if (digits + valueStr.length() + SUFFIX_LENGTH == totalLen) {
-            break;
-        }
+    size_t digits = to_string(totalLen).length();
+    while (digits + valueStr.length() + SUFFIX_LENGTH != totalLen) {
         totalLen = digits + valueStr.length() + SUFFIX_LENGTH;
+        digits = to_string(totalLen).length();
     }
     return to_string(totalLen) + " " + valueStr + "\n";
 }

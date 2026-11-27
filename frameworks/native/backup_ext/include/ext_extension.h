@@ -507,6 +507,9 @@ private:
     bool InitManageJsonFd();
     void CloseManageJsonFd();
     void DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>>& tmpFiles, int &ret, bool isSupportWithoutTar);
+    void AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret,
+                                 bool isSupportWithoutTar);
+    void AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, int &ret, bool isSupportWithoutTar);
     void WaitforFdAppendComplete(std::vector<std::shared_ptr<IFileInfo>> &files);
     std::string FileInfoToString(std::shared_ptr<IFileInfo> fileInfo);
     std::shared_mutex lock_;
