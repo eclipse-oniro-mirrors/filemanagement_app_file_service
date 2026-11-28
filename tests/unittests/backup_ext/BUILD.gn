@@ -25,7 +25,10 @@ ohos_unittest("ext_extension_test") {
 
   module_out_path = path_module_out_tests
 
-  sources = [ "ext_extension_test.cpp" ]
+  sources = [
+    "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
+    "ext_extension_test.cpp",
+  ]
 
   include_dirs = [
     "${path_backup}/frameworks/native/backup_ext/include",
@@ -101,6 +104,7 @@ ohos_unittest("tar_file_test") {
     "${path_backup}/frameworks/native/backup_ext/src/ext_backup_loader.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/installd_un_tar_file.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/sub_ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/backup_helper.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/tar_file.cpp",
@@ -186,6 +190,7 @@ ohos_unittest("untar_file_sup_test") {
     "${path_backup}/frameworks/native/backup_ext/src/ext_backup_loader.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/installd_un_tar_file.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/sub_ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/backup_helper.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/tar_file.cpp",
@@ -275,6 +280,7 @@ ohos_unittest("untar_file_test") {
     "${path_backup}/frameworks/native/backup_ext/src/ext_backup_loader.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/installd_un_tar_file.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/sub_ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/backup_helper.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/tar_file.cpp",
@@ -504,6 +510,7 @@ ohos_unittest("ext_extension_new_test") {
     "${path_backup}/frameworks/native/backup_kit_inner/src/anco_scan_result.cpp",
     "${path_backup}/frameworks/native/backup_kit_inner/src/anco_restore_result.cpp",
     "${path_backup}/frameworks/native/backup_kit_inner/src/b_file_info.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
     "ext_extension_new_test.cpp",
   ]
 
@@ -594,6 +601,7 @@ ohos_unittest("ext_extension_sub_test") {
     "${path_backup}/tests/mock/utils_mock/src/utils_mock_global_variable.cpp",
     "${path_backup}/tests/unittests/backup_sa/session/service_client_mock.cpp",
     "${path_backup}/tests/utils/src/test_manager.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
     "ext_extension_sub_test.cpp",
   ]
 
