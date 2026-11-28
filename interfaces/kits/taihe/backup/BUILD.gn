@@ -49,6 +49,8 @@ taihe_shared_library("file_backup_taihe") {
     debug = false
   }
 
+  cflags_cc = [ "-fno-rtti" ]
+  
   include_dirs = [
     "include",
     "${app_file_service_path}/interfaces/common/include",

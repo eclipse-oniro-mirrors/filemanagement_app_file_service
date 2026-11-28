@@ -25,6 +25,8 @@ ohos_static_library("backupextensioncontext_napi_fwk") {
     debug = false
   }
 
+  cflags_cc = [ "-fno-rtti" ]
+  
   sources = [ "ext_backup_context_impl.cpp" ]
 
   external_deps = [

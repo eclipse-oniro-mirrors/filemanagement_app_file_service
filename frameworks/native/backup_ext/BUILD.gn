@@ -94,6 +94,7 @@ ohos_shared_library("backup_extension_ability_native") {
     "-Os",
     "-fvisibility=hidden",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   use_exceptions = true
   relative_install_dir = "extensionability"

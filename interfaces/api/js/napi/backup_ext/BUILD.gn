@@ -51,6 +51,17 @@ ohos_shared_library("backupextensionability_napi") {
     debug = false
   }
 
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+ 
+  ldflags = [ "-Wl,--gc-sections" ]
+  
   deps = [
     ":backup_extension_ability_abc",
     ":backup_extension_ability_js",

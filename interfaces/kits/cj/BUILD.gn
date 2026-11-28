@@ -36,6 +36,17 @@ ohos_shared_library("cj_file_fileuri_ffi") {
   }
 
   use_exceptions = true
+  
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   version_script = "libcj_file_fileuri_ffi.map"
 
   if (product_name != "ohos-sdk") {
