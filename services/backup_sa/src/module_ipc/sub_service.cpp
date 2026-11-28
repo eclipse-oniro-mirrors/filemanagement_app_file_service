@@ -1024,21 +1024,41 @@ ErrCode Service::HandleCurBundleFileReady(const std::string &bundleName, const s
         return BError(BError::Codes::SA_INVAL_ARG);
     }
     // 通知extension清空缓存
-    proxy->HandleClear();
+    ErrCode clearRet = proxy->HandleClear();
+    if (clearRet != ERR_OK) {
+        HILOGE("HandleClear failed for bundleName: %{public}s, ret: %{public}d", bundleName.c_str(), clearRet);
+    }
     // 清除Timer
-    session_->StopFwkTimer(bundleName);
-    session_->StopExtTimer(bundleName);
+    bool timerStopped = session_->StopFwkTimer(bundleName);
+    if (!timerStopped) {
+        HILOGW("StopFwkTimer failed for bundleName: %{public}s", bundleName.c_str());
+    }
+    bool extTimerStopped = session_->StopExtTimer(bundleName);
+    if (!extTimerStopped) {
+        HILOGW("StopExtTimer failed for bundleName: %{public}s", bundleName.c_str());
+    }
     // 通知TOOL 备份完成
     if (isIncBackup) {
-        session_->GetServiceReverseProxy()->IncrementalBackupOnBundleFinished(BError(BError::Codes::OK),
-            bundleName);
+        ErrCode incRet = session_->GetServiceReverseProxy()->IncrementalBackupOnBundleFinished(
+            BError(BError::Codes::OK), bundleName);
+        if (incRet != ERR_OK) {
+            HILOGE("IncrementalBackupOnBundleFinished failed for bundleName: %{public}s, ret: %{public}d",
+                   bundleName.c_str(), incRet);
+        }
         BundleEndRadarReport(bundleName, BError(BError::Codes::OK), IServiceReverseType::Scenario::BACKUP);
     } else {
-        session_->GetServiceReverseProxy()->BackupOnBundleFinished(BError(BError::Codes::OK), bundleName);
+        ErrCode backupRet =
+            session_->GetServiceReverseProxy()->BackupOnBundleFinished(BError(BError::Codes::OK), bundleName);
+        if (backupRet != ERR_OK) {
+            HILOGE("Backup failed bundleName: %{public}s, ret: %{public}d", bundleName.c_str(), backupRet);
+        }
         BundleEndRadarReport(bundleName, BError(BError::Codes::OK), session_->GetScenario());
     }
     // 断开extension
-    backUpConnection->DisconnectBackupExtAbility();
+    ErrCode discRet = backUpConnection->DisconnectBackupExtAbility();
+    if (discRet != ERR_OK) {
+        HILOGE("DisconnectBackupExtfailed bundleName: %{public}s, ret: %{public}d", bundleName.c_str(), discRet);
+    }
     ClearSessionAndSchedInfo(bundleName);
     return BError(BError::Codes::OK);
 }

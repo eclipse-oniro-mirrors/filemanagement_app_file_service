@@ -17,6 +17,8 @@
 #include "b_utils/string_utils.h"
 #include "b_error/b_error.h"
 #include "b_utils/storage_manager_helper.h"
+#include "b_filesystem/b_dir.h"
+#include "b_anony/b_anony.h"
 #include <filemgmt_libhilog.h>
 #include <directory_ex.h>
 
@@ -91,6 +93,11 @@ void ScanResultManager::AddBigFile(const std::string &filePath,
                                    bool isLongPath,
                                    const std::string &restorePath)
 {
+    if (!BDir::IsFilePathValid(filePath) || (!restorePath.empty() && !BDir::IsFilePathValid(restorePath))) {
+        HILOGE("Invalid path contains path traversal characters: filePath=%{public}s, restorePath=%{public}s",
+               GetAnonyString(filePath).c_str(), GetAnonyString(restorePath).c_str());
+        return;
+    }
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     std::string hashName = StringUtils::GenHashName(filePath);
     for (size_t i = 0; hashNameSet_.find(hashName) != hashNameSet_.end(); i++) {
@@ -117,6 +124,11 @@ void ScanResultManager::AddBigFile(const std::string &filePath,
 
 void ScanResultManager::AddTarFile(const std::string& filename, const std::string& filePath, const struct stat& sta)
 {
+    if (!BDir::IsFilePathValid(filePath)) {
+        HILOGE("Invalid path contains path traversal characters: filePath=%{public}s",
+               GetAnonyString(filePath).c_str());
+        return;
+    }
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     if (sta.st_size < 0) {
         HILOGE("st_size is negative, fileName:%{public}s!", filename.c_str());
@@ -135,6 +147,11 @@ void ScanResultManager::AddTarFile(const std::string& filename, const std::strin
 void ScanResultManager::AddAncoBigFile(
     const std::string &filePath, const std::string &restorePath, const struct stat &sta)
 {
+    if (!BDir::IsFilePathValid(filePath) || (!restorePath.empty() && !BDir::IsFilePathValid(restorePath))) {
+        HILOGE("Invalid path contains path traversal characters: filePath=%{public}s, restorePath=%{public}s",
+               GetAnonyString(filePath).c_str(), GetAnonyString(restorePath).c_str());
+        return;
+    }
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     std::string hashName = StringUtils::GenHashName(filePath);
     for (size_t i = 0; hashNameSet_.find(hashName) != hashNameSet_.end(); i++) {
@@ -158,6 +175,11 @@ void ScanResultManager::AddAncoBigFile(
 
 void ScanResultManager::AddAncoTarFile(const std::string &filename, const std::string &filePath, const struct stat &sta)
 {
+    if (!BDir::IsFilePathValid(filePath)) {
+        HILOGE("Invalid path contains path traversal characters: filePath=%{public}s",
+               GetAnonyString(filePath).c_str());
+        return;
+    }
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     if (sta.st_size < 0) {
         HILOGE("st_size is negative, fileName:%{public}s!", filename.c_str());

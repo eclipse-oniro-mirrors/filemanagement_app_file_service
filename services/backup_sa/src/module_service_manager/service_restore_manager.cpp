@@ -108,6 +108,10 @@ ErrCode Service::SetSessPropertiesWithDetailRestore(const std::vector<std::strin
     std::map<std::string, std::vector<BJsonUtil::BundleDetailInfo>> &bundleNameDetailMap,
     std::map<std::string, BJsonUtil::BundleSettingInfo>& bundleSettingInfos)
 {
+    if (session_ == nullptr) {
+        HILOGE("session_ is nullptr");
+        return BError(BError::Codes::SA_INVAL_ARG);
+    }
     session_->SetOldBackupVersion(oldBackupVersion_);
     std::vector<std::string> strategies = {
         "RestoreBasePropertyStrategy", "DefaultPropertyStrategy", "DataSizePropertyStrategy",

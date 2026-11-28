@@ -466,7 +466,11 @@ void MigrateManager::SetDefaultAppTimer(int64_t &appSize, const string &bundleNa
     }
     auto timeout = defaultTimeout + (appSize / processRate) * multiple;
     timeout = timeout < minTimeout ? minTimeout : timeout;
-    uint32_t resTimeoutMs = (uint32_t)(timeout * invertMillisecond % UINT_MAX);
+    int64_t totalMs = timeout * invertMillisecond;
+    if (totalMs > UINT_MAX) {
+        totalMs = UINT_MAX;
+    }
+    uint32_t resTimeoutMs = static_cast<uint32_t>(totalMs);
     servicePtr_->session_->SetTimeoutValue(bundleName, resTimeoutMs);
     auto timeoutCallback = servicePtr_->TimeOutCallback(servicePtr_, bundleName);
     servicePtr_->session_->StartExtTimer(bundleName, timeoutCallback);
