@@ -18,11 +18,11 @@
 #include <algorithm>
 #include <cerrno>
 #include <cinttypes>
+#include <climits>
 #include <condition_variable>
 #include <exception>
 #include <functional>
 #include <iterator>
-#include <limits.h>
 #include <memory>
 #include <mutex>
 #include <thread>

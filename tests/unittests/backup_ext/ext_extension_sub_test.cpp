@@ -15,12 +15,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <fcntl.h>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <iterator>
-#include <limits.h>
 #include <map>
 #include <sstream>
 #include <stdexcept>
