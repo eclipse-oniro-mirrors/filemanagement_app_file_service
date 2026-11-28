@@ -785,6 +785,9 @@ ErrCode ExtBackupJs::GetBackupInfo(std::function<void(ErrCode, const std::string
             size_t bufLen = strLen + 1;
             unique_ptr<char[]> str = make_unique<char[]>(bufLen);
             status = napi_get_value_string_utf8(env, result, str.get(), bufLen, &strLen);
+            if (status != napi_ok) {
+                return false;
+            }
             callBackInfo->callbackParam(BError(BError::Codes::OK), str.get());
             return true;
         }
