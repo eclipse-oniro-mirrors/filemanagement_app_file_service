@@ -437,8 +437,6 @@ HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Tes
     GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Test_0100";
 }
 
-
-
 /**
  * @tc.number: Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100
  * @tc.name: Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100
