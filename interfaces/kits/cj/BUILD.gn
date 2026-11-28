@@ -105,8 +105,18 @@ ohos_shared_library("cj_file_grant_permission_ffi") {
     "${app_file_service_path}/interfaces/common/include",
     "${app_file_service_path}/interfaces/innerkits/native/file_share/include",
   ]
-
+  
   sources = [ "src/file_grant_permission_ffi.cpp" ]
+  
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   deps = [
     "${app_file_service_path}/interfaces/innerkits/native:fileshare_native",
