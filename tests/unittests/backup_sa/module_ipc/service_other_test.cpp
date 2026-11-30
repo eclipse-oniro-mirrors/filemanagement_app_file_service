@@ -2577,7 +2577,7 @@ HWTEST_F(ServiceTest, SUB_Service_CleanBundleTempDir_0200, testing::ext::TestSiz
 /**
  * @tc.number: SUB_Service_CleanBundleTempDir_0300
  * @tc.name: SUB_Service_CleanBundleTempDir_0300
- * @tc.desc: 测试 CleanBundleTempDir enhanceService为空的情况
+ * @tc.desc: 测试 CleanBundleTempDir enhanceService为空时跳过临时目录清理，但仍断开扩展连接
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -2600,15 +2600,127 @@ HWTEST_F(ServiceTest, SUB_Service_CleanBundleTempDir_0300, testing::ext::TestSiz
         EXPECT_CALL(*session, GetScenario()).WillRepeatedly(Return(IServiceReverseType::Scenario::UNDEFINED));
         EXPECT_CALL(*connect, ConnectBackupExtAbility(_, _, _))
             .WillRepeatedly(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*mockEnhanceService, RemoveAncoTempDir(_)).Times(0);
+        EXPECT_CALL(*connect, DisconnectBackupExtAbility()).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
         EnhanceServiceManager::GetInstance().service_ = nullptr;
         auto res = service->CleanBundleTempDir(bundleName);
         EnhanceServiceManager::GetInstance().service_ = mockEnhanceService;
-        EXPECT_EQ(res, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(res, BError(BError::Codes::OK).GetCode());
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by CleanBundleTempDir.";
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_CleanBundleTempDir_0300";
+}
+
+/**
+ * @tc.number: SUB_Service_CleanBundleTempDir_0400
+ * @tc.name: SUB_Service_CleanBundleTempDir_0400
+ * @tc.desc: 测试 CleanBundleTempDir 拉起扩展失败时提前返回，不清理临时目录也不断开连接
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: IC7RHQ
+ */
+HWTEST_F(ServiceTest, SUB_Service_CleanBundleTempDir_0400, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_CleanBundleTempDir_0400";
+    try {
+        std::string bundleName = "123";
+        auto callDied = [](const string &bundleName, bool isCleanCalled) {};
+        auto callConnected = [](const string &bundleName) {};
+        auto connectPtr = sptr(new SvcBackupConnection(callDied, callConnected, bundleName));
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillOnce(Return(0));
+        EXPECT_CALL(*skeleton, GetCallingUid()).WillRepeatedly(Return(BConstants::XTS_UID));
+        EXPECT_CALL(*token, GetTokenType(_)).WillOnce(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillOnce(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*param, GetBackupDebugOverrideAccount())
+            .WillRepeatedly(Return(make_pair<bool, int32_t>(true, DEBUG_ID + 1)));
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Return(wptr(connectPtr)));
+        EXPECT_CALL(*connect, IsExtAbilityConnected()).WillOnce(Return(false));
+        EXPECT_CALL(*session, GetScenario()).WillRepeatedly(Return(IServiceReverseType::Scenario::UNDEFINED));
+        EXPECT_CALL(*connect, ConnectBackupExtAbility(_, _, _))
+            .WillRepeatedly(Return(BError(BError::Codes::SA_BOOT_EXT_FAIL).GetCode()));
+        EXPECT_CALL(*mockEnhanceService, RemoveAncoTempDir(_)).Times(0);
+        EXPECT_CALL(*connect, DisconnectBackupExtAbility()).Times(0);
+        auto res = service->CleanBundleTempDir(bundleName);
+        EXPECT_EQ(res, BError(BError::Codes::SA_BOOT_EXT_FAIL).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by CleanBundleTempDir.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_CleanBundleTempDir_0400";
+}
+
+/**
+ * @tc.number: SUB_Service_CleanBundleTempDir_0500
+ * @tc.name: SUB_Service_CleanBundleTempDir_0500
+ * @tc.desc: 测试 CleanBundleTempDir 扩展连接已断开的场景，返回前不清理临时目录也不重复断开连接
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: IC7RHQ
+ */
+HWTEST_F(ServiceTest, SUB_Service_CleanBundleTempDir_0500, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_CleanBundleTempDir_0500";
+    try {
+        std::string bundleName = "123";
+        auto callDied = [](const string &bundleName, bool isCleanCalled) {};
+        auto callConnected = [](const string &bundleName) {};
+        auto connectPtr = sptr(new SvcBackupConnection(callDied, callConnected, bundleName));
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillOnce(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_)).WillOnce(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillOnce(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Return(wptr(connectPtr)));
+        EXPECT_CALL(*connect, IsExtAbilityConnected()).WillOnce(Return(true));
+        EXPECT_CALL(*mockEnhanceService, RemoveAncoTempDir(_)).Times(0);
+        EXPECT_CALL(*connect, DisconnectBackupExtAbility()).Times(0);
+        service->isConnectDied_ = true;
+        auto res = service->CleanBundleTempDir(bundleName);
+        bool isConnectDiedAfterCall = service->isConnectDied_.load();
+        service->isConnectDied_ = false;
+        EXPECT_EQ(res, BError(BError::Codes::EXT_ABILITY_DIED).GetCode());
+        EXPECT_FALSE(isConnectDiedAfterCall);
+    } catch (...) {
+        service->isConnectDied_ = false;
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by CleanBundleTempDir.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_CleanBundleTempDir_0500";
+}
+
+/**
+ * @tc.number: SUB_Service_CleanBundleTempDir_0600
+ * @tc.name: SUB_Service_CleanBundleTempDir_0600
+ * @tc.desc: 测试 CleanBundleTempDir 创建扩展连接失败时返回参数错误，不清理临时目录
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: IC7RHQ
+ */
+HWTEST_F(ServiceTest, SUB_Service_CleanBundleTempDir_0600, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_CleanBundleTempDir_0600";
+    try {
+        std::string bundleName = "123";
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillOnce(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_)).WillOnce(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillOnce(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Return(wptr<SvcBackupConnection>()));
+        EXPECT_CALL(*session, CreateBackupConnection(_)).WillOnce(Return(sptr<SvcBackupConnection>()));
+        EXPECT_CALL(*mockEnhanceService, RemoveAncoTempDir(_)).Times(0);
+        EXPECT_CALL(*connect, DisconnectBackupExtAbility()).Times(0);
+        auto res = service->CleanBundleTempDir(bundleName);
+        EXPECT_EQ(res, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by CleanBundleTempDir.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_CleanBundleTempDir_0600";
 }
 
 /**
