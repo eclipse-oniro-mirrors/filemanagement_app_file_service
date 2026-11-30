@@ -82,3 +82,4 @@ std::string getUriFromPathWithExtName(taihe::string_view path, taihe::string_vie
 
 TH_EXPORT_CPP_API_createFileUri(ANI::FileUri::createFileUri);
 TH_EXPORT_CPP_API_getUriFromPath(ANI::FileUri::getUriFromPath);
+TH_EXPORT_CPP_API_getUriFromPathWithExtName(ANI::FileUri::getUriFromPathWithExtName);
