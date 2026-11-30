@@ -24,6 +24,7 @@ bool PropNExporter::Export()
 {
     return exports_.AddProp({
         NVal::DeclareNapiFunction("getUriFromPath", GetUriFromPath::Sync),
+        NVal::DeclareNapiFunction("getUriFromPathWithExtName", GetUriFromPath::SyncWithExtensionName),
     });
 }
 
