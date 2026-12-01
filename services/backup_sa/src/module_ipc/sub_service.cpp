@@ -1530,7 +1530,9 @@ ErrCode Service::CleanBundleTempDir(const string &bundleName)
         return BError(BError::Codes::SA_INVAL_ARG);
     }
     auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
-    if (enhanceService) {
+    if (!enhanceService) {
+        HILOGW("enhance service is not loaded");
+    } else {
         enhanceService->RemoveAncoTempDir(bundleName);
     }
     backupConnection->DisconnectBackupExtAbility();
