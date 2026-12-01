@@ -48,6 +48,8 @@ private:
 ohos::file::fileuri::FileUriInner createFileUri(taihe::string_view name);
 
 std::string getUriFromPath(taihe::string_view path);
+
+std::string getUriFromPathWithExtName(taihe::string_view path, taihe::string_view extensionName);
 } // ANI::FileUri
 
 #endif // INTERFACES_KITS_TAIHE_INCLUDE_FILEURI_TAIHE_H

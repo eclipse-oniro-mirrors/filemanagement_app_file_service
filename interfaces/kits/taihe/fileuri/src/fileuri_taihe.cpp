@@ -70,7 +70,16 @@ std::string getUriFromPath(taihe::string_view path)
     std::string uri = OHOS::AppFileService::CommonFunc::GetUriFromPath(strPath);
     return uri;
 }
+
+std::string getUriFromPathWithExtName(taihe::string_view path, taihe::string_view extensionName)
+{
+    const std::string strPath = path.c_str();
+    const std::string strExtensionName = extensionName.c_str();
+    std::string uri = OHOS::AppFileService::CommonFunc::GetUriFromPathWithExtName(strPath, strExtensionName);
+    return uri;
+}
 }  // namespace ANI::FileUri
 
 TH_EXPORT_CPP_API_createFileUri(ANI::FileUri::createFileUri);
 TH_EXPORT_CPP_API_getUriFromPath(ANI::FileUri::getUriFromPath);
+TH_EXPORT_CPP_API_getUriFromPathWithExtName(ANI::FileUri::getUriFromPathWithExtName);

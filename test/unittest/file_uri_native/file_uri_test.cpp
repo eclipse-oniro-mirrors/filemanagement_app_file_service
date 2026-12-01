@@ -893,4 +893,184 @@ HWTEST_F(FileUriTest, File_uri_GetUriFromPath_CurrentUser_0007, testing::ext::Te
     EXPECT_EQ(fileUri.ToString(), expectedUri);
     GTEST_LOG_(INFO) << "FileUriTest-end File_uri_GetUriFromPath_CurrentUser_0007";
 }
+
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0000
+ * @tc.desc: Test GetUriFromPathWithExtName with invalid path containing '../'
+ *           Covers branch: !SandboxHelper::IsValidPath(path) -> return ""
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0000, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0000";
+    std::string invalidPath = "/storage/Users/currentUser/../test../test1";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(invalidPath, "com.example.ext");
+    EXPECT_EQ(uri, "");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0000";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0001
+ * @tc.desc: Test GetUriFromPathWithExtName when path is already a uri (starts with "file://")
+ *           Covers branch: path.find(FILE_SCHEME_PREFIX) == 0 -> return path
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0001, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0001";
+    std::string uriPath = "file://docs/storage/Users/currentUser/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(uriPath, "com.example.ext");
+    EXPECT_EQ(uri, uriPath);
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0001";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0002
+ * @tc.desc: Test GetUriFromPathWithExtName with media fuse path
+ *           Covers branch: realPath.find(MEDIA_FUSE_PATH_HEAD) == 0 -> return media uri
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0002, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0002";
+    std::string mediaPath = "/data/storage/el2/media/test.jpg";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(mediaPath, "com.example.ext");
+    EXPECT_TRUE(uri.find("file://media") == 0);
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0002";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0003
+ * @tc.desc: Test GetUriFromPathWithExtName with FILE_MNT_DATA path
+ *           Covers branch: realPath.find(FILE_MNT_DATA) == 0 -> return DLP uri
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0003, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0003";
+    std::string mntPath = "/mnt/data/fuse/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(mntPath, "com.example.ext");
+    EXPECT_TRUE(uri.find("file://com.ohos.dlpmanager") == 0);
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0003";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0004
+ * @tc.desc: Test GetUriFromPathWithExtName with FILE_MANAGER_URI_HEAD path and empty extensionName
+ *           Covers branches:
+ *             - g_bundleName == "" -> call GetSelfBundleName() (first call)
+ *             - extensionName.empty() -> skip BMS query
+ *             - realPath.find(FILE_MANAGER_URI_HEAD) == 0 -> packageName = FILE_MANAGER_AUTHORITY
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0004, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0004";
+    std::string fileManagerPath = "/storage/Users/currentUser/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(fileManagerPath, "");
+    EXPECT_EQ(uri, "file://docs/storage/Users/currentUser/test.txt");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0004";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0005
+ * @tc.desc: Test GetUriFromPathWithExtName with non-FILE_MANAGER path and empty extensionName
+ *           Covers branches:
+ *             - g_bundleName != "" -> use cached value (second call)
+ *             - extensionName.empty() -> skip BMS query
+ *             - non FILE_MANAGER_URI_HEAD -> packageName = g_bundleName
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0005, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0005";
+    std::string normalPath = "/data/app/el2/100/base/com.example.app/files/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(normalPath, "");
+    EXPECT_EQ(uri, "file://" + BUNDLE_A + "/data/app/el2/100/base/com.example.app/files/test.txt");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0005";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0006
+ * @tc.desc: Test GetUriFromPathWithExtName with non-empty extensionName.
+ *           BMS GetExtensionSandboxDataDir is now integrated in the SDK. In the unit-test
+ *           environment the BMS service is not reachable, so the call returns a non-ERR_OK
+ *           code and the function returns "". This case covers the
+ *           `ret != ERR_OK` failure branch (line 254).
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0006, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0006";
+    std::string normalPath = "/data/app/el2/100/base/com.example.app/files/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(normalPath, "com.example.ext");
+    EXPECT_EQ(uri, "");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0006";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0007
+ * @tc.desc: Test GetUriFromPathWithExtName with GetResultIsUri true path
+ *           /storage/Users/currentUser/appdata/... path triggers GetResultIsUri -> return realPath
+ *           Covers branch: GetResultIsUri(realPath) == true -> return realPath
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0007, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0007";
+    std::string appdataPath = "/storage/Users/currentuser/appdata/el2/base/com.example.app/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(appdataPath, "");
+    EXPECT_EQ(uri, "file://com.example.app/data/storage/el2/base/test.txt");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0007";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0008
+ * @tc.desc: Test GetUriFromPathWithExtName with path that needs NormalizePath (no leading '/')
+ *           Covers branch: NormalizePath adds leading '/' then normal flow
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0008, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0008";
+    std::string noSlashPath = "storage/Users/currentUser/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(noSlashPath, "");
+    EXPECT_EQ(uri, "file://docs/storage/Users/currentUser/test.txt");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0008";
+}
+ 
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0009
+ * @tc.desc: Test GetUriFromPathWithExtName with external storage path
+ *           Covers ConvertCurrentUserPath branch: /storage/external/ -> /storage/External/
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0009, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0009";
+    std::string externalPath = "/storage/external/test.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(externalPath, "");
+    EXPECT_EQ(uri, "file://docs/storage/External/test.txt");
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0009";
+}
 } // namespace OHOS::AppFileService::ModuleFileUri

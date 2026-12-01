@@ -49,6 +49,36 @@ napi_value GetUriFromPath::Sync(napi_env env, napi_callback_info info)
     return NVal::CreateUTF8String(env, uri).val_;
 }
 
+napi_value GetUriFromPath::SyncWithExtensionName(napi_env env, napi_callback_info info)
+{
+    NFuncArg funcArg(env, info);
+    if (!funcArg.InitArgs(NARG_CNT::TWO)) {
+        LOGE("GetUriFromPath::SyncWithExtensionName Number of arguments unmatched");
+        NError(E_PARAMS).ThrowErr(env);
+        return nullptr;
+    }
+    auto [succPath, path, ignore] = NVal(env, funcArg[NARG_POS::FIRST]).ToUTF8String();
+    if (!succPath) {
+        LOGE("GetUriFromPath::SyncWithExtensionName get path parameter failed!");
+        NError(E_PARAMS).ThrowErr(env);
+        return nullptr;
+    }
+    auto [succExt, extensionName, ignore2] = NVal(env, funcArg[NARG_POS::SECOND]).ToUTF8String();
+    if (!succExt) {
+        LOGE("GetUriFromPath::SyncWithExtensionName get extensionName parameter failed!");
+        NError(E_PARAMS).ThrowErr(env);
+        return nullptr;
+    }
+ 
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(path.get(), extensionName.get());
+    if (uri == "") {
+        LOGE("GetUriFromPath::SyncWithExtensionName failed!");
+        NError(E_PARAMS).ThrowErr(env);
+        return nullptr;
+    }
+ 
+    return NVal::CreateUTF8String(env, uri).val_;
+}
 } // namespace ModuleFileUri
 } // namespace AppFileService
 } // namespace OHOS

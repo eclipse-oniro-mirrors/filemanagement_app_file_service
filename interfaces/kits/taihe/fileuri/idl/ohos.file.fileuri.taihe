@@ -35,6 +35,8 @@ function createFileUri(name: String): FileUriInner;
 
 function getUriFromPath(path: String): String;
 
+function getUriFromPathWithExtName(path: String, extensionName: String): String;
+
 @!sts_inject("""
 
 const UNKNOWN_ERR: int = 13900002;

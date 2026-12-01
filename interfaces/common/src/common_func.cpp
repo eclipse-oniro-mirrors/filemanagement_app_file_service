@@ -212,5 +212,55 @@ string CommonFunc::GetUriFromPath(const string &path)
     realPath = FILE_SCHEME_PREFIX + packageName + SandboxHelper::Encode(realPath);
     return realPath;
 }
+
+string CommonFunc::GetUriFromPathWithExtName(const string &path, const string &extensionName)
+{
+    if (!SandboxHelper::IsValidPath(path)) {
+        LOGE("path is ValidPath, The path contains '../' characters");
+        return "";
+    }
+    if (path.find(FILE_SCHEME_PREFIX) == 0) {
+        return path;
+    }
+    string realPath = path;
+    NormalizePath(realPath);
+    if (realPath.find(MEDIA_FUSE_PATH_HEAD) == 0) {
+        realPath = SandboxHelper::Encode(realPath);
+        return realPath.replace(realPath.find(MEDIA_FUSE_PATH_HEAD), MEDIA_FUSE_PATH_HEAD.length(), MEDIA_AUTHORITY);
+    }
+    ConvertCurrentUserPath(realPath);
+    if (GetResultIsUri(realPath)) {
+        return realPath;
+    }
+    if (realPath.find(FILE_MNT_DATA) == 0) {
+        return FILE_SCHEME_PREFIX + DLP_PACKAGE_NAME + SandboxHelper::Encode(realPath);
+    }
+ 
+    string packageName;
+    {
+        std::lock_guard<std::mutex> lock(g_globalMutex);
+        if (g_bundleName == "") {
+            g_bundleName = GetSelfBundleName();
+        }
+        packageName = g_bundleName;
+    }
+    if (!extensionName.empty()) {
+        auto bmsClient = DelayedSingleton<AppExecFwk::BundleMgrClient>::GetInstance();
+        if (bmsClient == nullptr) {
+            LOGE("GetUriFromPath with extensionName: bmsClient is nullptr.");
+            return "";
+        }
+        ErrCode ret = bmsClient->GetExtensionSandboxDataDir(extensionName, packageName);
+        if (ret != ERR_OK || packageName.empty()) {
+            LOGE("GetUriFromPath with extensionName: GetExtensionSandboxDir failed, ret=%{public}d", ret);
+            return "";
+        }
+    }
+    if (realPath.find(FILE_MANAGER_URI_HEAD) == 0) {
+        packageName = FILE_MANAGER_AUTHORITY;
+    }
+    realPath = FILE_SCHEME_PREFIX + packageName + SandboxHelper::Encode(realPath);
+    return realPath;
+}
 } // namespace AppFileService
 } // namespace OHOS
