@@ -1100,12 +1100,12 @@ int BackupExtExtension::DoRestore(const string &fileName, const off_t fileSize)
         errFileInfos_.merge(errInfos);
     }
     if (ret != 0) {
-        HILOGE("Failed to untar file = %{public}s, err = %{public}d", tarName.c_str(), ret);
+        HILOGE("Failed to untar file = %{public}s, err = %{public}d", GetAnonyPath(tarName).c_str(), ret);
         return ret;
     }
-    HILOGI("Application recovered successfully, package path is %{public}s", tarName.c_str());
+    HILOGI("Application recovered successfully, package path is %{public}s", GetAnonyPath(tarName).c_str());
     if (!RemoveFile(tarName)) {
-        HILOGE("Failed to delete the backup tar %{public}s", tarName.c_str());
+        HILOGE("Failed to delete the backup tar %{public}s", GetAnonyPath(tarName).c_str());
     }
     return ERR_OK;
 }
