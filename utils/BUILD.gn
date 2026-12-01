@@ -136,6 +136,7 @@ ohos_shared_library("backup_utils") {
     "-fno-asynchronous-unwind-tables",
     "-Os",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   use_exceptions = true
   innerapi_tags = [ "platformsdk" ]

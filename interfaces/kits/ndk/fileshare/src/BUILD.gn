@@ -33,6 +33,17 @@ ohos_shared_library("ohfileshare") {
   ]
 
   sources = [ "oh_file_share.cpp" ]
+  
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   deps = [
     "${app_file_service_path}/interfaces/innerkits/native:fileshare_native",
     "${app_file_service_path}/interfaces/innerkits/native:fileuri_native",

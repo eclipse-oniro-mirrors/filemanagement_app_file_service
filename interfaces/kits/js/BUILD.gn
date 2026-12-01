@@ -77,6 +77,16 @@ ohos_shared_library("fileshare") {
   }
   relative_install_dir = "module"
 
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   part_name = "app_file_service"
   subsystem_name = "filemanagement"
 }
@@ -124,6 +134,16 @@ ohos_shared_library("fileuri") {
 
   use_exceptions = true
 
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   relative_install_dir = "module/file"
   part_name = "app_file_service"
   subsystem_name = "filemanagement"
@@ -166,7 +186,9 @@ ohos_shared_library("backup") {
     "-fno-unwind-tables",
     "-fno-asynchronous-unwind-tables",
     "-Os",
+    "-fno-rtti",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   external_deps = [
     "access_token:libaccesstoken_sdk",
@@ -218,8 +240,10 @@ ohos_shared_library("backup_inner") {
     "-ffunction-sections",
     "-fno-unwind-tables",
     "-fno-asynchronous-unwind-tables",
+    "-fno-rtti",
     "-Os",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   external_deps = [
     "access_token:libaccesstoken_sdk",

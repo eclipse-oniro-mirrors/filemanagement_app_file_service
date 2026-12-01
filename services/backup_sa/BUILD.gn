@@ -87,6 +87,7 @@ ohos_source_set("backup_sa_ipc") {
     "-Os",
     "-fvisibility=hidden",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   part_name = "app_file_service"
 
@@ -125,6 +126,7 @@ ohos_source_set("backup_extension_stub_idl") {
     "${target_gen_dir}/",
     "include/module_ipc",
   ]
+
   cflags_cc = [
     "-fdata-sections",
     "-ffunction-sections",
@@ -132,6 +134,7 @@ ohos_source_set("backup_extension_stub_idl") {
     "-fno-asynchronous-unwind-tables",
     "-Os",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
   part_name = "app_file_service"
   subsystem_name = "filemanagement"
 }
@@ -166,6 +169,7 @@ ohos_source_set("backup_reverse_stub_idl") {
     "${target_gen_dir}/",
     "include/module_ipc",
   ]
+
   cflags_cc = [
     "-fdata-sections",
     "-ffunction-sections",
@@ -173,6 +177,8 @@ ohos_source_set("backup_reverse_stub_idl") {
     "-fno-asynchronous-unwind-tables",
     "-Os",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   part_name = "app_file_service"
   subsystem_name = "filemanagement"
 }
@@ -207,6 +213,7 @@ ohos_source_set("backup_service_proxy_idl") {
     "${target_gen_dir}/",
      "include/module_ipc",
   ]
+
   cflags_cc = [
     "-fdata-sections",
     "-ffunction-sections",
@@ -214,6 +221,8 @@ ohos_source_set("backup_service_proxy_idl") {
     "-fno-asynchronous-unwind-tables",
     "-Os",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   part_name = "app_file_service"
   subsystem_name = "filemanagement"
 }
@@ -254,6 +263,15 @@ ohos_source_set("backup_sa_ipc_stub") {
     "${target_gen_dir}/",
     "include/module_ipc",
   ]
+
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   part_name = "app_file_service"
 
@@ -359,6 +377,7 @@ ohos_shared_library("backup_sa") {
     "-fno-asynchronous-unwind-tables",
     "-Os",
   ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   use_exceptions = true
   part_name = "app_file_service"

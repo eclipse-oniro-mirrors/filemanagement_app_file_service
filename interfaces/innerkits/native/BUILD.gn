@@ -51,6 +51,16 @@ ohos_shared_library("fileshare_native") {
 
   public_configs = [ ":file_share_config" ]
 
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   deps =
       [ "${app_file_service_path}/interfaces/innerkits/native:fileuri_native" ]
 
@@ -103,6 +113,16 @@ ohos_shared_library("fileuri_native") {
   ]
 
   public_configs = [ ":file_uri_config" ]
+
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   external_deps = [
     "ability_base:zuri",
@@ -163,6 +183,16 @@ ohos_shared_library("remote_file_share_native") {
 
   public_configs = [ ":remote_file_share_config" ]
 
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
+
   external_deps = [
     "ability_base:zuri",
     "c_utils:utils",
@@ -209,6 +239,16 @@ ohos_shared_library("sandbox_helper_native") {
   ]
 
   public_configs = [ ":sandbox_helper_config" ]
+
+  cflags_cc = [
+    "-fdata-sections",
+    "-ffunction-sections",
+    "-fno-unwind-tables",
+    "-fno-asynchronous-unwind-tables",
+    "-Os",
+    "-fno-rtti",
+  ]
+  ldflags = [ "-Wl,--gc-sections" ]
 
   external_deps = [
     "ability_base:zuri",
