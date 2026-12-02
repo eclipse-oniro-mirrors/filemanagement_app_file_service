@@ -13,6 +13,7 @@
 
 app_file_service_path = "//foundation/filemanagement/app_file_service"
 declare_args() {
+  app_file_service_build_ohdiff = false
   sandbox_manarer = false
   if (defined(global_parts_info) &&
       defined(global_parts_info.accesscontrol_sandbox_manager)) {

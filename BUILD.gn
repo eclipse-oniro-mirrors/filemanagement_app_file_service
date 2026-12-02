@@ -12,6 +12,13 @@
 # limitations under the License.
 
 import("//build/ohos.gni")
+import("app_file_service.gni")
+
+group("tgt_ohdiff_example") {
+  if (app_file_service_build_ohdiff && is_standard_system && is_ohos) {
+    deps = [ "tests/example/ohdiff:ohdiff_example" ]
+  }
+}
 
 group("tgt_backup_extension") {
   deps = [
