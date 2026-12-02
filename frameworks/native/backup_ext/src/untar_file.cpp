@@ -627,6 +627,10 @@ ErrFileInfo UntarFile::ParseRegularFile(FileStatInfo &info)
 
 bool UntarFile::UnTarFileInner(FILE *destFile)
 {
+    if (tarFilePtr_ == nullptr || destFile == nullptr) {
+        HILOGE("tarFilePtr_ or destFile is nullptr");
+        return false;
+    }
     string destStr("");
     destStr.resize(READ_BUFF_SIZE);
     size_t remainSize = static_cast<size_t>(tarFileSize_);
@@ -820,6 +824,10 @@ std::tuple<int, std::string> UntarFile::GetLongName(uint32_t recLen, uint32_t al
 {
     int err = DEFAULT_ERR;
     off_t curPos = ftello(tarFilePtr_);
+    if (curPos == -1) {
+        HILOGE("ftello failed");
+        return {err, ""};
+    }
     if (fseeko(tarFilePtr_, curPos - BLOCK_SIZE, SEEK_SET) != 0) {
         HILOGE("fseeko failed");
         return {err, ""};
