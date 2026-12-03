@@ -69,27 +69,6 @@ void FileUriTest::TearDownTestCase()
 }
 
 /**
- * @tc.name: CommonFunc_GetUriFromPathWithExtName_0010
- * @tc.desc: Test GetUriFromPathWithExtName as the first GetUriFromPath family call in this process,
- *           so that g_bundleName is still empty and GetSelfBundleName() is invoked.
- *           NOTE: this case must stay the first executed case of the binary, otherwise the
- *           g_bundleName cache would already be warmed by other cases and the branch would
- *           not be taken.
- *           Covers branch: g_bundleName == "" -> GetSelfBundleName()
- * @tc.size: MEDIUM
- * @tc.type: FUNC
- * @tc.level Level 1
- */
-HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0010, testing::ext::TestSize.Level1)
-{
-    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0010";
-    std::string normalPath = "/data/app/el2/100/base/com.example.app/files/first.txt";
-    std::string uri = CommonFunc::GetUriFromPathWithExtName(normalPath, "");
-    EXPECT_EQ(uri, "file://" + BUNDLE_A + normalPath);
-    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0010";
-}
-
-/**
  * @tc.name: file_uri_test_0000
  * @tc.desc: Test function of ToString() interface for SUCCESS.
  * @tc.size: MEDIUM
@@ -1093,6 +1072,27 @@ HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0009, testing::ext::T
     std::string uri = CommonFunc::GetUriFromPathWithExtName(externalPath, "");
     EXPECT_EQ(uri, "file://docs/storage/External/test.txt");
     GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0009";
+}
+
+/**
+ * @tc.name: CommonFunc_GetUriFromPathWithExtName_0010
+ * @tc.desc: Test GetUriFromPathWithExtName as the first GetUriFromPath family call in this process,
+ *           so that g_bundleName is still empty and GetSelfBundleName() is invoked.
+ *           NOTE: this case must stay the first executed case of the binary, otherwise the
+ *           g_bundleName cache would already be warmed by other cases and the branch would
+ *           not be taken.
+ *           Covers branch: g_bundleName == "" -> GetSelfBundleName()
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(FileUriTest, CommonFunc_GetUriFromPathWithExtName_0010, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "FileUriTest-begin CommonFunc_GetUriFromPathWithExtName_0010";
+    std::string normalPath = "/data/app/el2/100/base/com.example.app/files/first.txt";
+    std::string uri = CommonFunc::GetUriFromPathWithExtName(normalPath, "");
+    EXPECT_EQ(uri, "file://" + BUNDLE_A + normalPath);
+    GTEST_LOG_(INFO) << "FileUriTest-end CommonFunc_GetUriFromPathWithExtName_0010";
 }
 
 /**
