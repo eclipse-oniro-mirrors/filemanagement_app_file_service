@@ -25,10 +25,10 @@ def depfile_path(path):
 
 
 def main():
-    source, build, output, sdk, depfile = (
-        Path(arg).absolute() for arg in sys.argv[1:6]
+    source, build, output, sdk, third_party, depfile = (
+        Path(arg).absolute() for arg in sys.argv[1:7]
     )
-    abi = sys.argv[6]
+    abi = sys.argv[7]
     tools = sdk / "build-tools/cmake/bin"
     cmake = tools / "cmake"
     ninja = tools / "ninja"
@@ -38,6 +38,7 @@ def main():
         cmake, "-G", "Ninja", "-S", source, "-B", build,
         f"-DCMAKE_MAKE_PROGRAM={ninja}",
         f"-DCMAKE_TOOLCHAIN_FILE={sdk / 'build/cmake/ohos.toolchain.cmake'}",
+        f"-DOHDIFF_THIRD_PARTY_DIR={third_party}",
         "-DCMAKE_BUILD_TYPE=Release", f"-DOHOS_ARCH={abi}",
         "-DOHOS_STL=c++_static", "-DSTATIC_BUILD=ON", "-DLINK_SYSTEM_LIBC=ON",
         "-DBUILD_LOG_TOOLS=ON",
@@ -62,7 +63,7 @@ def main():
     installed_sources = [
         source / "LICENSE",
         source / "LICENSES/fastcdc-MIT.txt",
-        *(source / "third_party/sources" / name for name in (
+        *(third_party / name for name in (
             "oneTBB/LICENSE.txt", "boost/LICENSE_1_0.txt", "xxHash/LICENSE",
             "zstd/LICENSE", "fmt/LICENSE",
         )),

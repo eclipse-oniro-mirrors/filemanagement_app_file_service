@@ -19,8 +19,8 @@ else()
 endif()
 
 
-# third party lib
-set(dependency_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sources")
+set(OHDIFF_THIRD_PARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sources"
+    CACHE PATH "Directory containing the ohdiff dependency sources")
 add_subdirectory(third_party)
 
 # ====
@@ -43,8 +43,8 @@ endif()
 set(license_directory share/licenses/ohdiff)
 install(FILES LICENSE DESTINATION ${license_directory} COMPONENT ohdiff_runtime)
 install(FILES LICENSES/fastcdc-MIT.txt DESTINATION ${license_directory} COMPONENT ohdiff_runtime)
-install(FILES "${dependency_source_dir}/oneTBB/LICENSE.txt" DESTINATION ${license_directory}/oneTBB COMPONENT ohdiff_runtime)
-install(FILES "${dependency_source_dir}/boost/LICENSE_1_0.txt" DESTINATION ${license_directory}/boost COMPONENT ohdiff_runtime)
-install(FILES "${dependency_source_dir}/xxHash/LICENSE" DESTINATION ${license_directory}/xxHash COMPONENT ohdiff_runtime)
-install(FILES "${dependency_source_dir}/zstd/LICENSE" DESTINATION ${license_directory}/zstd COMPONENT ohdiff_runtime)
-install(FILES "${dependency_source_dir}/fmt/LICENSE" DESTINATION ${license_directory}/fmt COMPONENT ohdiff_runtime)
+install(FILES "${OHDIFF_THIRD_PARTY_DIR}/oneTBB/LICENSE.txt" DESTINATION ${license_directory}/oneTBB COMPONENT ohdiff_runtime)
+install(FILES "${OHDIFF_THIRD_PARTY_DIR}/boost/LICENSE_1_0.txt" DESTINATION ${license_directory}/boost COMPONENT ohdiff_runtime)
+install(FILES "${OHDIFF_THIRD_PARTY_DIR}/xxHash/LICENSE" DESTINATION ${license_directory}/xxHash COMPONENT ohdiff_runtime)
+install(FILES "${OHDIFF_THIRD_PARTY_DIR}/zstd/LICENSE" DESTINATION ${license_directory}/zstd COMPONENT ohdiff_runtime)
+install(FILES "${OHDIFF_THIRD_PARTY_DIR}/fmt/LICENSE" DESTINATION ${license_directory}/fmt COMPONENT ohdiff_runtime)

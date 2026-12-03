@@ -50,6 +50,7 @@ action("ohdiff_example") {
     rebase_path("$target_gen_dir/cmake", root_build_dir),
     rebase_path(target_out_dir, root_build_dir),
     rebase_path(native_sdk, root_build_dir),
+    rebase_path("third_party/sources", root_build_dir),
     rebase_path(depfile, root_build_dir),
     ohdiff_abi,
   ]

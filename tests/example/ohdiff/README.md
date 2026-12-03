@@ -26,7 +26,7 @@ ohdiff/
 ├── include/               # 备份层、日志事件等接口
 ├── src/                   # 备份、恢复、分块和日志处理实现
 ├── tools/                 # 可选的日志生成器与目录修改器
-└── third_party/           # 三方库构建配置及 sources 子模块
+└── third_party/           # 三方库构建配置和由 repo 同步的 sources 目录
 ```
 
 ## 设计思路
@@ -180,19 +180,12 @@ BackupTask 按变化路径处理创建、删除、修改、重命名
 
 ### 获取源码和依赖
 
-本目录导入自 [ohdiff v0.1.2](https://gitcode.com/zengjy/ohdiff/tree/v0.1.2)。在 OpenHarmony 源码根目录初始化组件仓中的依赖子模块：
-
-```bash
-git -C foundation/filemanagement/app_file_service submodule update --init -- \
-    tests/example/ohdiff/third_party/sources
-```
-
-组件仓锁定了 `third_party/sources` 的提交。该子模块包含完整的依赖源码，各上游地址和提交见 [UPSTREAM.tsv](https://gitcode.com/zengjy/ohdiff-deps/blob/69b961d1db3fe67316dfe3d6c49bc7ea9b71419c/UPSTREAM.tsv)。初始化后，构建直接使用本地源码。
+本目录导入自 [ohdiff v0.1.2](https://gitcode.com/zengjy/ohdiff/tree/v0.1.2)。OpenHarmony 的 `OpenHarmony_MobileOS_7.0.1` manifest 将 [ohdiff-deps](https://gitcode.com/zengjy/ohdiff-deps) 固定到指定提交。执行 `repo sync -c` 时，`repo` 将依赖同步到 `foundation/filemanagement/app_file_service/tests/example/ohdiff/third_party/sources`。编译阶段直接读取该目录。
 
 | 路径 | 用途 |
 | --- | --- |
 | `third_party/sources/oneTBB` | 并行任务、并发容器和内存分配 |
-| `third_party/sources/boost` | ProgramOptions 和 Serialization |
+| `third_party/sources/boost` | ProgramOptions 和 Serialization，使用带 `libs/` 源码的 Boost 布局 |
 | `third_party/sources/xxHash` | chunk 摘要 |
 | `third_party/sources/zstd` | chunk 压缩和解压 |
 | `third_party/sources/fmt` | 日志和错误信息格式化 |
@@ -204,11 +197,10 @@ FastCDC 实现在 [src/Chunker.cpp](src/Chunker.cpp) 中，原始 MIT 声明见 
 在 OpenHarmony 源码根目录执行以下命令，构建 RK3568 标准系统的 `app_file_service` 组件和 ohdiff 示例：
 
 ```bash
-./build.sh --product-name rk3568 --build-target app_file_service --ccache \
-    --gn-args app_file_service_build_ohdiff=true --ninja-args=-j8
+./build.sh --product-name rk3568 --build-target app_file_service --ccache --ninja-args=-j8
 ```
 
-`app_file_service_build_ohdiff` 默认关闭。启用后，GN 按产品用户态 ABI 调用源码树中预置的 Native SDK 和 CMake。三方库和 C++ 运行库静态链接到示例程序，程序动态链接系统 C 运行库。示例产物留在构建目录，供手动部署。
+`app_file_service` 默认构建 ohdiff 示例。GN 按产品用户态 ABI 调用源码树中预置的 Native SDK 和 CMake。三方库和 C++ 运行库静态链接到示例程序，程序动态链接系统 C 运行库。示例产物留在构建目录，供手动部署。
 
 RK3568 的产物目录是 `out/rk3568/obj/foundation/filemanagement/app_file_service/tests/example/ohdiff/`，包含 `bin/ohdiff`、`libexec/ohdiff/log_generator` 和 `share/licenses/ohdiff/`。
 
@@ -216,7 +208,7 @@ RK3568 的产物目录是 `out/rk3568/obj/foundation/filemanagement/app_file_ser
 
 ## 独立构建
 
-在本目录执行以下命令。独立构建需要 CMake 3.28 或更新版本和支持 C++23 的工具链。
+在本目录执行以下命令。独立构建需要 CMake 3.28 或更新版本和支持 C++23 的工具链。CMake 默认从 `third_party/sources` 读取依赖。若已把 `ohdiff-deps` 下载到其他路径，配置时可用 `-DOHDIFF_THIRD_PARTY_DIR=/path/to/ohdiff-deps` 指定检出目录。
 
 ### Linux 本地构建
 

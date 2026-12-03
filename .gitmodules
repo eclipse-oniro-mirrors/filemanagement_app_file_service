@@ -1,3 +1,0 @@
-[submodule "ohdiff-deps"]
-	path = tests/example/ohdiff/third_party/sources
-	url = https://gitcode.com/zengjy/ohdiff-deps.git
