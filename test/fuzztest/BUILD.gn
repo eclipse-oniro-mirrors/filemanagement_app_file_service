@@ -46,6 +46,7 @@ group("fuzztest") {
     "backupsastart_fuzzer:BackupSaStartFuzzTest",
     "backupservicestub_fuzzer:BackupServiceStubFuzzTest",
     "fileshare_fuzzer:FileShareFuzzTest",
+    "geturifrompathwithextname_fuzzer:GetUriFromPathWithExtNameFuzzTest",
     "remotefileshare_fuzzer:RemoteFileShareFuzzTest",
     "restoreonallbundlesfinished_fuzzer:RestoreOnAllBundlesFinishedFuzzTest",
     "restoreonbundlefinished_fuzzer:RestoreOnBundleFinishedFuzzTest",

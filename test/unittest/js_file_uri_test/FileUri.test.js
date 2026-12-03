@@ -135,4 +135,102 @@ describe('FileShareJSTest', function () {
         }
         console.info(`get_path_from_uri_test_003 end`);
     })
+
+    /**
+     * @tc.name:      get_uri_from_path_with_ext_name_test_001
+     * @tc.desc:      getUriFromPathWithExtName with wrong number of arguments should throw
+     * @tc.type:      FUNC test
+     * @tc.require:   issue#1839
+     */
+    it('get_uri_from_path_with_ext_name_test_001', 0, async function () {
+        console.info(`get_uri_from_path_with_ext_name_test_001 start`);
+        let hasThrown = false;
+        try {
+            fileuri.getUriFromPathWithExtName('/data/storage/el2/base/files/fuzz001.txt');
+        } catch (error) {
+            hasThrown = true;
+            console.info(`throw as expected: ${JSON.stringify(error.code)}`);
+        }
+        expect(hasThrown).assertTrue();
+        console.info(`get_uri_from_path_with_ext_name_test_001 end`);
+    })
+
+    /**
+     * @tc.name:      get_uri_from_path_with_ext_name_test_002
+     * @tc.desc:      getUriFromPathWithExtName with non-string path should throw
+     * @tc.type:      FUNC test
+     * @tc.require:   issue#1839
+     */
+    it('get_uri_from_path_with_ext_name_test_002', 0, async function () {
+        console.info(`get_uri_from_path_with_ext_name_test_002 start`);
+        let hasThrown = false;
+        try {
+            fileuri.getUriFromPathWithExtName(123, 'com.example.ext');
+        } catch (error) {
+            hasThrown = true;
+            console.info(`throw as expected: ${JSON.stringify(error.code)}`);
+        }
+        expect(hasThrown).assertTrue();
+        console.info(`get_uri_from_path_with_ext_name_test_002 end`);
+    })
+
+    /**
+     * @tc.name:      get_uri_from_path_with_ext_name_test_003
+     * @tc.desc:      getUriFromPathWithExtName with a path already in uri form returns it unchanged,
+     *                extensionName is ignored for such input
+     * @tc.type:      FUNC test
+     * @tc.require:   issue#1839
+     */
+    it('get_uri_from_path_with_ext_name_test_003', 0, async function () {
+        console.info(`get_uri_from_path_with_ext_name_test_003 start`);
+        try {
+            let path = 'file://docs/storage/Users/currentUser/test.txt';
+            let uri = fileuri.getUriFromPathWithExtName(path, 'com.example.ext');
+            expect(uri === path).assertTrue();
+        } catch (error) {
+            console.error(`getUriFromPathWithExtName failed: ${JSON.stringify(error)}`);
+            expect(false).assertTrue();
+        }
+        console.info(`get_uri_from_path_with_ext_name_test_003 end`);
+    })
+
+    /**
+     * @tc.name:      get_uri_from_path_with_ext_name_test_004
+     * @tc.desc:      getUriFromPathWithExtName with an empty extensionName converts a
+     *                /storage/ path into a docs uri
+     * @tc.type:      FUNC test
+     * @tc.require:   issue#1839
+     */
+    it('get_uri_from_path_with_ext_name_test_004', 0, async function () {
+        console.info(`get_uri_from_path_with_ext_name_test_004 start`);
+        try {
+            let uri = fileuri.getUriFromPathWithExtName('/storage/Users/currentUser/test004.txt', '');
+            expect(uri === 'file://docs/storage/Users/currentUser/test004.txt').assertTrue();
+        } catch (error) {
+            console.error(`getUriFromPathWithExtName failed: ${JSON.stringify(error)}`);
+            expect(false).assertTrue();
+        }
+        console.info(`get_uri_from_path_with_ext_name_test_004 end`);
+    })
+
+    /**
+     * @tc.name:      get_uri_from_path_with_ext_name_test_005
+     * @tc.desc:      getUriFromPathWithExtName with a non installed extensionName fails on the
+     *                bundle manager query, an empty result leads to an exception
+     * @tc.type:      FUNC test
+     * @tc.require:   issue#1839
+     */
+    it('get_uri_from_path_with_ext_name_test_005', 0, async function () {
+        console.info(`get_uri_from_path_with_ext_name_test_005 start`);
+        let hasThrown = false;
+        try {
+            fileuri.getUriFromPathWithExtName('/data/app/el2/100/base/files/test005.txt',
+                'com.not.installed.ext');
+        } catch (error) {
+            hasThrown = true;
+            console.info(`throw as expected: ${JSON.stringify(error.code)}`);
+        }
+        expect(hasThrown).assertTrue();
+        console.info(`get_uri_from_path_with_ext_name_test_005 end`);
+    })
 });
