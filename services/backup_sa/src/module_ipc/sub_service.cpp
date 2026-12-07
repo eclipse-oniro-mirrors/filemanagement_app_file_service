@@ -1532,6 +1532,7 @@ ErrCode Service::CleanBundleTempDir(const string &bundleName)
         HILOGE("session is empty.");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
+    CounterHelper counterHelper(session_, __PRETTY_FUNCTION__);
     sptr<SvcBackupConnection> backupConnection;
     err = TryToConnectExt(bundleName, backupConnection);
     if (err != BError(BError::Codes::OK)) {return err;}
@@ -1544,17 +1545,16 @@ ErrCode Service::CleanBundleTempDir(const string &bundleName)
         return BError(BError::Codes::EXT_ABILITY_DIED);
     }
 
-    CounterHelper counterHelper(session_, __PRETTY_FUNCTION__);
     if (backupConnection == nullptr) {
         HILOGE("backupConnection is empty.");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
     auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
     if (!enhanceService) {
-        HILOGE("AppAncoFileReady, enhance service is not loaded");
-        return BError(BError::Codes::SA_INVAL_ARG);
+        HILOGW("enhance service is not loaded");
+    } else {
+        enhanceService->RemoveAncoTempDir(bundleName);
     }
-    enhanceService->RemoveAncoTempDir(bundleName);
     backupConnection->DisconnectBackupExtAbility();
     return BError(BError::Codes::OK);
 }
