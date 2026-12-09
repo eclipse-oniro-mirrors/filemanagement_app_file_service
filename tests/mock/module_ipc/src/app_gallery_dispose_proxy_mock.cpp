@@ -20,8 +20,6 @@
 namespace OHOS::FileManagement::Backup {
 using namespace std;
 
-mutex AppGalleryDisposeProxy::instanceLock_;
-sptr<AppGalleryDisposeProxy> AppGalleryDisposeProxy::appGalleryDisposeProxyInstance_;
 
 AppGalleryDisposeProxy::AppGalleryDisposeProxy() {}
 
@@ -29,14 +27,8 @@ AppGalleryDisposeProxy::~AppGalleryDisposeProxy() {}
 
 sptr<AppGalleryDisposeProxy> AppGalleryDisposeProxy::GetInstance()
 {
-    if (appGalleryDisposeProxyInstance_ == nullptr) {
-        lock_guard<mutex> autoLock(instanceLock_);
-        if (appGalleryDisposeProxyInstance_ == nullptr) {
-            appGalleryDisposeProxyInstance_ = sptr(new AppGalleryDisposeProxy);
-        }
-    }
-
-    return appGalleryDisposeProxyInstance_;
+    static sptr<AppGalleryDisposeProxy> instance = new AppGalleryDisposeProxy;
+    return instance;
 }
 
 DisposeErr AppGalleryDisposeProxy::StartBackup(const string &bundleName, int32_t userId)

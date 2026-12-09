@@ -1610,23 +1610,28 @@ ErrCode Service::HandleExtDisconnect(BackupRestoreScenario scenario, bool isAppR
 
 ErrCode Service::GetExtOnRelease(bool &isExtOnRelease)
 {
-    std::shared_lock<std::shared_mutex> lock(extOnReleaseLock_);
     std::string bundleName;
     auto ret = VerifyCallerAndGetCallerName(bundleName);
     if (ret != ERR_OK) {
         HILOGE("GetExtOnRelease VerifyCaller failed, get bundle failed, ret:%{public}d", ret);
         return ret;
     }
+    return GetExtOnReleaseStatus(bundleName, isExtOnRelease);
+}
+
+ErrCode Service::GetExtOnReleaseStatus(const BundleName &bundleName, bool &isExtOnRelease)
+{
+    std::unique_lock<std::shared_mutex> lock(extOnReleaseLock_);
     auto it = backupExtOnReleaseMap_.find(bundleName);
     if (it == backupExtOnReleaseMap_.end()) {
         HILOGI("BackupExtOnReleaseMap not contain %{public}s", bundleName.c_str());
         backupExtOnReleaseMap_[bundleName] = false;
         isExtOnRelease = backupExtOnReleaseMap_[bundleName].load();
-        return ret;
+        return BError(BError::Codes::OK);
     }
     HILOGI("BackupExtOnReleaseMap contain %{public}s", bundleName.c_str());
-    isExtOnRelease = backupExtOnReleaseMap_[bundleName].load();
-    return ret;
+    isExtOnRelease = it->second.load();
+    return BError(BError::Codes::OK);
 }
 
 void Service::SetExtOnRelease(const BundleName &bundleName, bool isOnRelease)

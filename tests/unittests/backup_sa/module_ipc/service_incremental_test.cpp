@@ -88,6 +88,7 @@ public:
     virtual ErrCode CleanBundleTempDir(const std::string& bundleName) = 0;
     virtual ErrCode HandleExtDisconnect(BackupRestoreScenario, bool, ErrCode) = 0;
     virtual ErrCode GetExtOnRelease(bool&) = 0;
+    virtual ErrCode GetExtOnReleaseStatus(const BundleName&, bool&) = 0;
     virtual void SetExtOnRelease(const BundleName&, bool) = 0;
     virtual void RemoveExtOnRelease(const BundleName&) = 0;
     virtual ErrCode GetCompatibilityInfo(const std::string&, const std::string&, std::string&) = 0;
@@ -176,6 +177,7 @@ public:
     MOCK_METHOD(ErrCode, CleanBundleTempDir, (const std::string&));
     MOCK_METHOD(ErrCode, HandleExtDisconnect, (BackupRestoreScenario, bool, ErrCode));
     MOCK_METHOD(ErrCode, GetExtOnRelease, (bool&));
+    MOCK_METHOD(ErrCode, GetExtOnReleaseStatus, (const BundleName&, bool&));
     MOCK_METHOD(void, SetExtOnRelease, (const BundleName&, bool));
     MOCK_METHOD(void, RemoveExtOnRelease, (const BundleName&));
     MOCK_METHOD(ErrCode, GetCompatibilityInfo, (const std::string&, const std::string&, std::string&));
@@ -544,6 +546,11 @@ ErrCode Service::HandleExtDisconnect(BackupRestoreScenario scenario, bool isAppR
 ErrCode Service::GetExtOnRelease(bool &isExtOnRelease)
 {
     return BService::serviceMock->GetExtOnRelease(isExtOnRelease);
+}
+
+ErrCode Service::GetExtOnReleaseStatus(const BundleName &bundleName, bool &isExtOnRelease)
+{
+    return BService::serviceMock->GetExtOnReleaseStatus(bundleName, isExtOnRelease);
 }
 
 void Service::SetExtOnRelease(const BundleName &bundleName, bool isOnRelease)

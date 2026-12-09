@@ -374,18 +374,11 @@ void MigrateManager::ReportAppStatistic(const std::string &func, ErrCode errCode
 
 ErrCode MigrateManager::GetExtOnRelease(bool &isExtOnRelease)
 {
-    std::lock_guard<std::mutex> lock(onReleaseLock_);
-    auto ret = ERR_OK;
-    auto it = servicePtr_->backupExtOnReleaseMap_.find(bundleName_);
-    if (it == servicePtr_->backupExtOnReleaseMap_.end()) {
-        HILOGI("BackupExtOnReleaseMap not contain %{public}s", bundleName_.c_str());
-        servicePtr_->backupExtOnReleaseMap_[bundleName_] = false;
-        isExtOnRelease = servicePtr_->backupExtOnReleaseMap_[bundleName_].load();
-        return ret;
+    if (servicePtr_ == nullptr) {
+        HILOGE("Failed to obtain the servicePtr_");
+        return EPERM;
     }
-    HILOGI("BackupExtOnReleaseMap contain %{public}s", bundleName_.c_str());
-    isExtOnRelease = servicePtr_->backupExtOnReleaseMap_[bundleName_].load();
-    return ret;
+    return servicePtr_->GetExtOnReleaseStatus(bundleName_, isExtOnRelease);
 }
 
 void MigrateManager::HandleExtOnRelease(bool isAppResultReport, ErrCode errCode)
