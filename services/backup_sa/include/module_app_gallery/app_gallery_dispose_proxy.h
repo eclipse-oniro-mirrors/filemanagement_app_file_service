@@ -57,9 +57,7 @@ private:
     DisposeErr DoDispose(const std::string &bundleName, DisposeOperation disposeOperation, const int32_t userId);
 
 private:
-    static std::mutex instanceLock_;
     static std::mutex appGalleryConnectionLock_;
-    static sptr<AppGalleryDisposeProxy> appGalleryDisposeProxyInstance_;
 };
 } // namespace OHOS::FileManagement::Backup
 

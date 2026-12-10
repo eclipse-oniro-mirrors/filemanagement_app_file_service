@@ -72,6 +72,7 @@ struct MediaUriInfo {
 };
 
 std::mutex SandboxHelper::mapMutex_;
+std::mutex SandboxHelper::libMediaMutex_;
 void* SandboxHelper::libMediaHandle_;
 
 string SandboxHelper::Encode(const string &uri)
@@ -341,15 +342,20 @@ static int32_t GetMediaPhysicalPath(const std::string &sandboxPath, const std::s
 int32_t SandboxHelper::GetMediaSharePath(const std::vector<std::string> &fileUris,
                                          std::vector<std::string> &physicalPaths)
 {
-    if (libMediaHandle_ == nullptr) {
-        libMediaHandle_ = dlopen("libmedia_library_handler.z.so", RTLD_LAZY | RTLD_GLOBAL);
+    void *mediaHandle = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(libMediaMutex_);
+        if (libMediaHandle_ == nullptr) {
+            libMediaHandle_ = dlopen("libmedia_library_handler.z.so", RTLD_LAZY | RTLD_GLOBAL);
+        }
+        mediaHandle = libMediaHandle_;
     }
-    if (libMediaHandle_ == nullptr) {
+    if (mediaHandle == nullptr) {
         LOGE("dlopen libmedia_library_handler.z.so failed, errno = %{public}s", dlerror());
         return -EINVAL;
     }
     ConvertFileUriToMntPath convertFileUriToMntPath =
-        (ConvertFileUriToMntPath)dlsym(libMediaHandle_, "ConvertFileUriToMntPath");
+        (ConvertFileUriToMntPath)dlsym(mediaHandle, "ConvertFileUriToMntPath");
     if (convertFileUriToMntPath == nullptr) {
         LOGE("GetMediaSharePath dlsym failed, errno %{public}s", dlerror());
         return -EINVAL;

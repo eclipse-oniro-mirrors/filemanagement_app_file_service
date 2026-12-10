@@ -25,6 +25,7 @@ namespace AppFileService {
 class SandboxHelper {
 private:
     static std::mutex mapMutex_;
+    static std::mutex libMediaMutex_;
     static bool GetSandboxPathMap();
     static bool GetBackupSandboxPathMap();
     static void* libMediaHandle_;

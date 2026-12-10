@@ -32,12 +32,10 @@ using namespace std;
 namespace {
     const auto APP_FOUNDATION_SERVICE = u"appgalleryservice.openapi.privacymanager.AppFoundationService";
 }
-mutex AppGalleryDisposeProxy::instanceLock_;
 mutex AppGalleryDisposeProxy::appGalleryConnectionLock_;
 
 string AppGalleryDisposeProxy::abilityName = "AppFoundationService";
 std::map<int32_t, sptr<AppGalleryConnection>> AppGalleryDisposeProxy::appGalleryConnectionMap_;
-sptr<AppGalleryDisposeProxy> AppGalleryDisposeProxy::appGalleryDisposeProxyInstance_;
 
 AppGalleryDisposeProxy::AppGalleryDisposeProxy()
 {
@@ -46,19 +44,12 @@ AppGalleryDisposeProxy::AppGalleryDisposeProxy()
 
 AppGalleryDisposeProxy::~AppGalleryDisposeProxy()
 {
-    appGalleryDisposeProxyInstance_ = nullptr;
 }
 
 sptr<AppGalleryDisposeProxy> AppGalleryDisposeProxy::GetInstance()
 {
-    if (appGalleryDisposeProxyInstance_ == nullptr) {
-        lock_guard<mutex> autoLock(instanceLock_);
-        if (appGalleryDisposeProxyInstance_ == nullptr) {
-            appGalleryDisposeProxyInstance_ = new AppGalleryDisposeProxy;
-        }
-    }
-
-    return appGalleryDisposeProxyInstance_;
+    static sptr<AppGalleryDisposeProxy> instance = new AppGalleryDisposeProxy;
+    return instance;
 }
 
 DisposeErr AppGalleryDisposeProxy::StartBackup(const std::string &bundleName, const int32_t userId)

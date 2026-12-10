@@ -397,6 +397,7 @@ public:
                                                            sptr<IExtension> proxy);
     void SetExtOnRelease(const BundleName &bundleName, bool isOnRelease);
     void RemoveExtOnRelease(const BundleName &bundleName);
+    ErrCode GetExtOnReleaseStatus(const BundleName &bundleName, bool &isExtOnRelease);
     void ClearAndNoticeClient(const std::string &bundleName, ErrCode errCode, bool checkRestoreEnd = true);
     void DoNoticeClientFinish(const std::string &bundleName, ErrCode errCode, bool isRestoreEnd);
 // default clone

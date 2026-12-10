@@ -169,7 +169,11 @@ void SchedScheduler::TryUnloadServiceTimer(bool force)
 
 void SchedScheduler::TryUnloadService()
 {
-    auto tryUnload = []() {
+    auto tryUnload = [sessionPtr {sessionPtr_}]() {
+        auto ptr = sessionPtr.promote();
+        if (ptr && ptr->GetSessionCnt() > 0) {
+            return;
+        }
         HILOGI("Unload system ability");
         sptr<ISystemAbilityManager> saManager =
             OHOS::SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();

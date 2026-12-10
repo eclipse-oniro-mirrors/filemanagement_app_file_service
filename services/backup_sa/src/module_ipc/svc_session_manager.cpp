@@ -716,7 +716,7 @@ int32_t SvcSessionManager::GetBundleUserId(const string &bundleName)
     auto [findBundleSuc, it] = GetBackupExtNameMap(bundleName);
     if (!findBundleSuc) {
         HILOGE("BackupExtNameMap can not find bundle %{public}s", bundleName.c_str());
-        return GetSessionUserId();
+        return impl_.userId;
     }
     return it->second.userId;
 }
@@ -734,7 +734,7 @@ void SvcSessionManager::AppendBundles(const vector<BundleName> &bundleNames, vec
         BackupExtInfo info {};
         auto it = impl_.backupExtNameMap.find(bundleName);
         if (it != impl_.backupExtNameMap.end()) {
-            if (impl_.backupExtNameMap[bundleName].userId == GetSessionUserId()) {
+            if (impl_.backupExtNameMap[bundleName].userId == impl_.userId) {
                 HILOGE("BackupExtNameMap already contain %{public}s", bundleName.c_str());
                 info.backUpConnection = impl_.backupExtNameMap[bundleName].backUpConnection;
                 info.saBackupConnection = impl_.backupExtNameMap[bundleName].saBackupConnection;
@@ -1154,10 +1154,14 @@ void SvcSessionManager::IncreaseSessionCnt(const std::string funcName)
 
 void SvcSessionManager::DecreaseSessionCnt(const std::string funcName)
 {
-    if (sessionCnt_.load() > 0) {
-        sessionCnt_--;
-    } else {
-        HILOGE("Invalid sessionCount.");
+    bool decreased = false;
+    while (!decreased) {
+        int cur = sessionCnt_.load();
+        if (cur <= 0) {
+            HILOGE("Invalid sessionCount.");
+            break;
+        }
+        decreased = sessionCnt_.compare_exchange_weak(cur, cur - 1);
     }
     HILOGI("func name:%{public}s, %{public}d.", funcName.c_str(), sessionCnt_.load());
 }
@@ -1329,6 +1333,7 @@ bool SvcSessionManager::SetTimeoutValue(const std::string &bundleName, uint32_t 
 
 bool SvcSessionManager::ValidRestoreDataType(RestoreTypeEnum restoreDataType)
 {
+    shared_lock<shared_mutex> lock(lock_);
     return impl_.restoreDataType == restoreDataType;
 }
 
@@ -1441,6 +1446,7 @@ std::string SvcSessionManager::GetOldBackupVersion()
 
 void SvcSessionManager::SetImplRestoreType(const RestoreTypeEnum restoreType)
 {
+    unique_lock<shared_mutex> lock(lock_);
     impl_.restoreDataType = restoreType;
 }
 

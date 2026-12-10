@@ -68,6 +68,7 @@ public:
 
     void TryNotify(bool flag = false)
     {
+        lock_guard<mutex> lk(lock_);
         if (flag == true) {
             ready_ = true;
             cv_.notify_all();
@@ -85,6 +86,7 @@ public:
 
     void SetBundleFinishedCount(uint32_t cnt)
     {
+        lock_guard<mutex> lk(lock_);
         cnt_ = cnt;
     }
 
@@ -334,13 +336,13 @@ static int32_t Init(const string &pathCapFile, const vector<string>& bundleNames
         tmpPath = tmpPath + string(BConstants::BACKUP_TOOL_MANIFEST).append(".rp");
         data.manifestFd = open(tmpPath.data(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
     }
+    ctx->SetBundleFinishedCount(bundleNames.size());
     int ret = ctx->session_->AppendBundles(ctx->lastIncrementalData);
     if (ret != 0) {
         printf("backup append bundles error: %d\n", ret);
         throw BError(BError::Codes::TOOL_INVAL_ARG, "backup append bundles error");
     }
 
-    ctx->SetBundleFinishedCount(bundleNames.size());
     ctx->Wait();
     FinishTrace(HITRACE_TAG_FILEMANAGEMENT);
     ctx->session_->Release();

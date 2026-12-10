@@ -64,6 +64,7 @@ public:
 
     void TryNotify(bool flag = false)
     {
+        lock_guard<mutex> lk(lock_);
         if (flag == true) {
             ready_ = true;
             cv_.notify_all();
@@ -81,6 +82,7 @@ public:
 
     void SetBundleFinishedCount(uint32_t cnt)
     {
+        lock_guard<mutex> lk(lock_);
         cnt_ = cnt;
     }
 
@@ -317,6 +319,7 @@ static int32_t Init(const string &pathCapFile, vector<string> bundleNames, bool 
         return ret;
     }
 
+    ctx->SetBundleFinishedCount(bundleNames.size());
     if (depMode) {
         for (auto &bundleName : bundleNames) {
             UniqueFd fileFd(open(realPath.data(), O_RDWR, S_IRWXU));
@@ -338,7 +341,6 @@ static int32_t Init(const string &pathCapFile, vector<string> bundleNames, bool 
             return -ret;
         }
     }
-    ctx->SetBundleFinishedCount(bundleNames.size());
     RestoreApp(ctx);
     ctx->Wait();
     ctx->session_->Release();

@@ -38,7 +38,8 @@ AppGalleryDisposeProxy::~AppGalleryDisposeProxy()
 
 sptr<AppGalleryDisposeProxy> AppGalleryDisposeProxy::GetInstance()
 {
-    return new AppGalleryDisposeProxy;
+    static sptr<AppGalleryDisposeProxy> instance = new AppGalleryDisposeProxy;
+    return instance;
 }
 
 DisposeErr AppGalleryDisposeProxy::StartBackup(const std::string &bundleName, const int32_t userId)

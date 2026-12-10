@@ -465,6 +465,12 @@ ErrCode Service::GetExtOnRelease(bool &isExtOnRelease)
     return BError(BError::Codes::OK);
 }
 
+ErrCode Service::GetExtOnReleaseStatus(const BundleName &bundleName, bool &isExtOnRelease)
+{
+    isExtOnRelease = false;
+    return BError(BError::Codes::OK);
+}
+
 ErrCode Service::GetCompatibilityInfo(const std::string &bundleName, const std::string &extInfo,
     std::string &compatInfo)
 {

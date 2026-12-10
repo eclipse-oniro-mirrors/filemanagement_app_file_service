@@ -48,6 +48,7 @@ class SessionAsync {
 public:
     void TryNotify(bool flag = false)
     {
+        lock_guard<mutex> lk(lock_);
         if (flag == true) {
             ready_ = true;
             cv_.notify_all();
@@ -71,6 +72,7 @@ public:
 
     void SetBundleFinishedCount(uint32_t cnt)
     {
+        lock_guard<mutex> lk(lock_);
         cnt_ = cnt;
     }
 

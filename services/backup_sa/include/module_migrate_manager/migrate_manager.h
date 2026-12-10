@@ -133,9 +133,7 @@ private:
     std::mutex onStartTimeLock_;
     std::mutex scanSizeLock_;
     std::mutex updateFileStatLock_;
-    std::mutex onReleaseLock_;
     std::mutex bundleEndLock_;
-    std::mutex updateSendRateLock_;
     std::condition_variable startSendFdRateCon_;
     std::condition_variable waitSendFdCon_;
     std::mutex startSendMutex_;

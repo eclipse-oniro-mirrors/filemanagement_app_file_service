@@ -227,16 +227,20 @@ void MigrateManager::WaitToSendFd(std::chrono::system_clock::time_point &startTi
 ErrCode MigrateManager::UpdateFdSendRate(const std::string &bundleName, int32_t sendRate)
 {
     try {
-        std::lock_guard<std::mutex> lock(updateSendRateLock_);
         HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
-        sendRate_ = sendRate;
+        {
+            std::lock_guard<std::mutex> lock(startSendMutex_);
+            sendRate_ = sendRate;
+            if (sendRate > 0) {
+                startSendFdRateCon_.notify_one();
+            }
+        }
         if (appStatistic_ == nullptr) {
             HILOGW("appStatistic_ is null");
             return ERR_OK;
         }
         if (sendRate > 0) {
             appStatistic_->UpdateSendRateZeroSpend();
-            startSendFdRateCon_.notify_one();
         } else {
             appStatistic_->sendRateZeroStart_ = TimeUtils::GetTimeUS();
         }
