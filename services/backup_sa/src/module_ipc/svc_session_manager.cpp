@@ -1154,11 +1154,15 @@ void SvcSessionManager::IncreaseSessionCnt(const std::string funcName)
 
 void SvcSessionManager::DecreaseSessionCnt(const std::string funcName)
 {
-    int cur = sessionCnt_.load();
-    while (cur > 0 && !sessionCnt_.compare_exchange_weak(cur, cur - 1)) {
-    }
-    if (cur <= 0) {
-        HILOGE("Invalid sessionCount.");
+    while (true) {
+        int cur = sessionCnt_.load();
+        if (cur <= 0) {
+            HILOGE("Invalid sessionCount.");
+            break;
+        }
+        if (sessionCnt_.compare_exchange_weak(cur, cur - 1)) {
+            break;
+        }
     }
     HILOGI("func name:%{public}s, %{public}d.", funcName.c_str(), sessionCnt_.load());
 }
