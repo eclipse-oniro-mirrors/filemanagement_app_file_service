@@ -27,7 +27,6 @@
 #include "b_error/b_error.h"
 #include "b_file_info.h"
 #include "b_json/b_json_entity_caps.h"
-#include "b_json/b_json_entity_ext_manage.h"
 #include "b_radar/b_radar.h"
 #include "b_resources/b_constants.h"
 #include "b_sa/b_sa_utils.h"
@@ -249,19 +248,28 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
         return true;
     } else if (impl_.scenario == IServiceReverseType::Scenario::BACKUP) {
         if (!fileName.empty() && fileName != BConstants::EXT_BACKUP_MANAGE) {
-            auto ret = it->second.fileNameInfo.emplace(fileName);
-            if (!ret.second) {
-                it->second.fileNameInfo.erase(fileName);
+            if (it->second.backupPendingFileCount < INT32_MAX) {
+                it->second.backupPendingFileCount++;
+            } else {
+                HILOGE("Pending file count reaches the upper limit, bundleName:%{public}s", bundleName.c_str());
             }
         } else if (fileName.empty()) {
             it->second.receExtAppDone = true;
+            if (it->second.backupPendingFileCount > 0) {
+                HILOGW("Pending file count is not consumed, count:%{public}d, bundleName:%{public}s",
+                    it->second.backupPendingFileCount, bundleName.c_str());
+            }
         }
         HILOGD(
-            "Condition met: receExtManageJson=%{public}s, fileNameInfo_empty=%{public}s, receExtAppDone=%{public}s",
+            "Condition met: receExtManageJson=%{public}s, backupPendingFileCount=%{public}d, receExtAppDone=%{public}s",
             it->second.receExtManageJson ? "true" : "false",
-            it->second.fileNameInfo.empty() ? "true" : "false",
+            it->second.backupPendingFileCount,
             it->second.receExtAppDone ? "true" : "false");
-        if (it->second.receExtManageJson && it->second.fileNameInfo.empty() && it->second.receExtAppDone) {
+        if (it->second.receExtManageJson && it->second.backupPendingFileCount <= 0 && it->second.receExtAppDone) {
+            if (it->second.backupPendingFileCount < 0) {
+                HILOGW("Pending file count is unmatched, count:%{public}d, bundleName:%{public}s",
+                    it->second.backupPendingFileCount, bundleName.c_str());
+            }
             HILOGI("The bundle manage json info and file info support current app done, bundle:%{public}s",
                 bundleName.c_str());
             it->second.isBundleFinished = true;
@@ -272,33 +280,38 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
     return false;
 }
 
-UniqueFd SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, UniqueFd fd)
+ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
     if (!impl_.clientToken) {
         HILOGE("No caller token was specified, bundleName:%{public}s", bundleName.c_str());
-        return UniqueFd(-EPERM);
+        return BError(BError::Codes::SA_INVAL_ARG, "No caller token was specified");
     }
     if (impl_.scenario != IServiceReverseType::Scenario::BACKUP) {
         HILOGE("Invalid Scenario, bundleName:%{public}s", bundleName.c_str());
-        return UniqueFd(-EPERM);
+        return BError(BError::Codes::SA_INVAL_ARG, "Invalid scenario");
+    }
+    if (fileCount < 0) {
+        HILOGE("Invalid manage.json file count:%{public}d, bundleName:%{public}s", fileCount, bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "Invalid manage.json file count");
     }
 
-    BJsonCachedEntity<BJsonEntityExtManage> cachedEntity(move(fd));
-    auto cache = cachedEntity.Structuralize();
-    auto info = cache.GetExtManage();
-
-    for (const auto &fileName : info) {
-        HILOGD("fileName %{public}s", GetAnonyPath(fileName).data());
-        OnBundleFileReady(bundleName, fileName);
-    }
+    HILOGI("manage.json file count:%{public}d, bundle:%{public}s", fileCount, bundleName.c_str());
     unique_lock<shared_mutex> lock(lock_);
     auto [findBundleSuc, it] = GetBackupExtNameMap(bundleName);
     if (!findBundleSuc) {
         HILOGE("BackupExtNameMap can not find the bundle:%{public}s", bundleName.c_str());
-        return UniqueFd(-EPERM);
+        return BError(BError::Codes::SA_INVAL_ARG, "Bundle not found");
+    }
+    int64_t remainCount = static_cast<int64_t>(it->second.backupPendingFileCount) - static_cast<int64_t>(fileCount);
+    if (remainCount < INT32_MIN) {
+        HILOGE("Pending file count underflow, bundleName:%{public}s", bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "Pending file count underflow");
     }
     it->second.receExtManageJson = true;
-    return move(cachedEntity.GetFd());
+    it->second.backupPendingFileCount = static_cast<int32_t>(remainCount);
+    HILOGI("manage.json received, remaining count:%{public}d, bundle:%{public}s",
+        it->second.backupPendingFileCount, bundleName.c_str());
+    return BError(BError::Codes::OK);
 }
 
 void SvcSessionManager::RemoveExtInfo(const string &bundleName)
@@ -532,7 +545,7 @@ void SvcSessionManager::SetExtFileNameRequest(const string &bundleName, const st
         HILOGE("BackupExtNameMap can not find current bundle, bundleName:%{public}s", bundleName.c_str());
         return;
     }
-    it->second.fileNameInfo.emplace(fileName);
+    it->second.restoreFileNameRequest.emplace(fileName);
 }
 
 std::set<std::string> SvcSessionManager::GetExtFileNameRequest(const std::string &bundleName)
@@ -552,8 +565,8 @@ std::set<std::string> SvcSessionManager::GetExtFileNameRequest(const std::string
         HILOGE("BackupExtNameMap can not find bundle %{public}s", bundleName.c_str());
         return std::set<std::string>();
     }
-    set<string> fileNameInfo = it->second.fileNameInfo;
-    it->second.fileNameInfo.clear();
+    set<string> fileNameInfo = it->second.restoreFileNameRequest;
+    it->second.restoreFileNameRequest.clear();
     return fileNameInfo;
 }
 

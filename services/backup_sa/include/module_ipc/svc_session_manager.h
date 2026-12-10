@@ -51,7 +51,11 @@ struct BackupExtInfo {
     std::string backupExtName;
     sptr<SvcBackupConnection> backUpConnection;
     std::shared_ptr<SABackupConnection> saBackupConnection;
-    std::set<std::string> fileNameInfo;
+    /* [BACKUP] increments on each real-file ready, decremented by fileCount when manage.json arrives.
+       Finish when <= 0 after receExtManageJson && receExtAppDone. */
+    int32_t backupPendingFileCount {0};
+    /* [RESTORE] cache file names requested before extension connected, consumed by GetExtFileNameRequest */
+    std::set<std::string> restoreFileNameRequest;
     BConstants::ServiceSchedAction schedAction {BConstants::ServiceSchedAction::WAIT};
     /* [RESTORE] Record whether data backup is required during the app exec restore proceess. */
     RestoreTypeEnum restoreType;
@@ -212,11 +216,10 @@ public:
      * @brief 设置backup manage.json 信息
      *
      * @param bundleName 客户端信息
-     * @param fd manage.json 文件描述符
-     * @return UniqueFd 返回manage.json 文件描述符
-     * @throw BError::Codes::SA_INVAL_ARG 获取异常
+     * @param fileCount manage.json 中声明的文件数量，由 extension 端传入，SA 端只做范围校验与计数
+     * @return BError::Codes::OK 计数更新成功；否则返回 BError::Codes::SA_INVAL_ARG
      */
-    UniqueFd OnBundleExtManageInfo(const std::string &bundleName, UniqueFd fd);
+    ErrCode OnBundleExtManageInfo(const std::string &bundleName, int32_t fileCount);
 
     /**
      * @brief Remove backup extension info

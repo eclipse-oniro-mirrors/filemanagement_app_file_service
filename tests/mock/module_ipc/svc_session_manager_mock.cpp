@@ -22,6 +22,7 @@
 #include <sstream>
 #include <string>
 
+#include "b_error/b_error.h"
 #include "b_resources/b_constants.h"
 #include "ext_extension_mock.h"
 #include "../common/include/test_common.h"
@@ -35,6 +36,8 @@ constexpr int FILE_NUM = 2;
 static int32_t g_nFileReadyNum = 0;
 static int32_t g_nAllBundlesFinished = 0;
 } // namespace
+
+int32_t g_extManageInfoRet = BError(BError::Codes::OK).GetCode();
 
 ErrCode SvcSessionManager::VerifyCallerAndScenario(uint32_t clientToken, IServiceReverseType::Scenario scenario) const
 {
@@ -91,10 +94,10 @@ bool SvcSessionManager::SetTimeoutValue(const std::string &bundleName, uint32_t 
     return false;
 }
 
-UniqueFd SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, UniqueFd fd)
+ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
-    GTEST_LOG_(INFO) << "OnBundleExtManageInfo";
-    return UniqueFd(-1);
+    GTEST_LOG_(INFO) << "OnBundleExtManageInfo, ret:" << g_extManageInfoRet;
+    return g_extManageInfoRet;
 }
 
 void SvcSessionManager::RemoveExtInfo(const string &bundleName)

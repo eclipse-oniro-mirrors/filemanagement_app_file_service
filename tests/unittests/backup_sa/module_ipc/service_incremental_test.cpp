@@ -19,6 +19,7 @@
 #include "backup_para_mock.h"
 #include "bms_adapter_mock.h"
 #include "b_json/b_json_entity_caps.h"
+#include "b_file_info.h"
 #include "b_jsonutil_mock.h"
 #include "direct_ex_mock.h"
 #include "dlfcn_mock.h"
@@ -706,6 +707,43 @@ ErrCode Service::AppFileReadysWithoutFd(const BStringRawData &abnormalfileNames,
     const std::vector<int> &errCodes)
 {
     return BError(BError::Codes::OK);
+}
+
+// 本 UT 目标未编译 sub_service.cpp 与 service_backup_manager.cpp，此处提供与生产实现一致的链接桩，
+// 修改 Service::AppExtManageInfo / Service::DefaultAppExtManageInfo 时需同步本文件
+ErrCode Service::AppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    return DoAppExtManageInfo(openResult, fileCount, false);
+}
+
+ErrCode Service::DefaultAppExtManageInfo(const std::string &bundleName, UniqueFd fd, int32_t fileCount)
+{
+    try {
+        if (session_ == nullptr) {
+            return BError(BError::Codes::SA_INVAL_ARG);
+        }
+        if (fd < 0) {
+            return BError(BError::Codes::SA_INVAL_ARG);
+        }
+        ErrCode ret = session_->OnBundleExtManageInfo(bundleName, fileCount);
+        if (ret != ERR_OK) {
+            return ret;
+        }
+        string fileName = string(BConstants::EXT_BACKUP_MANAGE);
+        session_->GetServiceReverseProxy()->BackupOnFileReady(bundleName, fileName, std::move(fd), ERR_OK);
+        if (session_->OnBundleFileReady(bundleName, fileName)) {
+            ret = HandleCurBundleFileReady(bundleName, fileName, false);
+            if (ret != ERR_OK) {
+                return ret;
+            }
+        }
+        OnAllBundlesFinished(BError(BError::Codes::OK));
+        return BError(BError::Codes::OK);
+    } catch (const BError &e) {
+        return e.GetCode();
+    } catch (...) {
+        return EPERM;
+    }
 }
 } // namespace OHOS::FileManagement::Backup
 
@@ -1415,7 +1453,6 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalFileReady_
         EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
             .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
         EXPECT_CALL(*session, GetScenario()).WillOnce(Return(IServiceReverseType::Scenario::BACKUP));
-        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(UniqueFd(-1)));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(false));
         ret = service->AppIncrementalFileReady(fileName, UniqueFd(-1), UniqueFd(-1), errCode);
@@ -1452,7 +1489,7 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalFileReady_
         fileName = BConstants::EXT_BACKUP_MANAGE;
         EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
             .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
-        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(UniqueFd(-1)));
+        EXPECT_CALL(*session, GetScenario()).WillOnce(Return(IServiceReverseType::Scenario::BACKUP));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
         EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
@@ -1501,7 +1538,6 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalFileReady_
         fileName = BConstants::EXT_BACKUP_MANAGE;
         EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
         EXPECT_CALL(*session, GetScenario()).WillOnce(Return(IServiceReverseType::Scenario::BACKUP));
-        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(UniqueFd(-1)));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(false));
         ret = service->AppIncrementalFileReady(fileName, UniqueFd(-1), UniqueFd(-1), errCode);
@@ -1540,7 +1576,6 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalFileReady_
         fileName = BConstants::EXT_BACKUP_MANAGE;
         EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
         EXPECT_CALL(*session, GetScenario()).WillOnce(Return(IServiceReverseType::Scenario::BACKUP));
-        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(UniqueFd(-1)));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
         EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
@@ -1588,7 +1623,6 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalFileReadyW
         EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
             .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
         EXPECT_CALL(*session, GetScenario()).WillOnce(Return(IServiceReverseType::Scenario::BACKUP));
-        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(UniqueFd(-1)));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(false));
         ret = service->AppIncrementalFileReadyWithoutFd(fileName, errCode);
@@ -1598,6 +1632,248 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalFileReadyW
         GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppIncrementalFileReadyWithoutFd.";
     }
     GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_AppIncrementalFileReadyWithoutFd_0000";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_AppIncrementalExtManageInfo_0000
+ * @tc.name: SUB_ServiceIncremental_AppIncrementalExtManageInfo_0000
+ * @tc.desc: 测试 AppIncrementalExtManageInfo 的正常/异常分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalExtManageInfo_0000, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppIncrementalExtManageInfo_0000";
+    try {
+        int32_t fileCount = 2;
+        // session 为空
+        auto session_ = service->session_;
+        service->session_ = nullptr;
+        auto ret = service->AppIncrementalExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        service->session_ = session_;
+
+        // VerifyCallerAndGetCallerName 失败
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        ret = service->AppIncrementalExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // 正常分支：fd >= 0 且 manifestFd >= 0 走带 fd 路径，OnBundleFileReady 返回 true，HandleCurBundleFileReady 失败
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, IncrementalBackupOnFileReady(_, _, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
+        EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        UniqueFd fd(open("/dev/null", O_RDONLY));
+        UniqueFd manifestFd(open("/dev/null", O_RDONLY));
+        ret = service->AppIncrementalExtManageInfo(
+            FileOpenResult(ERR_OK, std::move(fd), std::move(manifestFd)), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // 正常分支：fd >= 0 且 manifestFd >= 0 走带 fd 路径，OnBundleFileReady 返回 true，HandleCurBundleFileReady 成功
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, IncrementalBackupOnFileReady(_, _, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
+        EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        UniqueFd fd2(open("/dev/null", O_RDONLY));
+        UniqueFd manifestFd2(open("/dev/null", O_RDONLY));
+        ret = service->AppIncrementalExtManageInfo(
+            FileOpenResult(ERR_OK, std::move(fd2), std::move(manifestFd2)), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::OK).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppIncrementalExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_AppIncrementalExtManageInfo_0000";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_AppIncrementalExtManageInfo_0100
+ * @tc.name: SUB_ServiceIncremental_AppIncrementalExtManageInfo_0100
+ * @tc.desc: 测试 session 拒绝更新 manage.json 信息时的错误传播
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalExtManageInfo_0100, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppIncrementalExtManageInfo_0100";
+    try {
+        int32_t fileCount = 2;
+        // session 拒绝更新（如场景不符）：直接返回错误码，不再上报 manage.json
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        EXPECT_CALL(*srProxy,
+            IncrementalBackupOnFileReadyWithoutFd(_, _, BError(BError::Codes::SA_INVAL_ARG).GetCode()))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*srProxy, IncrementalBackupOnFileReady(_, _, _, _, _)).Times(0);
+        UniqueFd fd(open("/dev/null", O_RDONLY));
+        UniqueFd manifestFd(open("/dev/null", O_RDONLY));
+        ErrCode ret = service->AppIncrementalExtManageInfo(
+            FileOpenResult(ERR_OK, std::move(fd), std::move(manifestFd)), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppIncrementalExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_AppIncrementalExtManageInfo_0100";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_AppIncrementalExtManageInfo_0200
+ * @tc.name: SUB_ServiceIncremental_AppIncrementalExtManageInfo_0200
+ * @tc.desc: 测试 manage.json 打开失败与句柄无效时的错误上报
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppIncrementalExtManageInfo_0200, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppIncrementalExtManageInfo_0200";
+    try {
+        int32_t fileCount = 2;
+        // 打开失败 / 句柄无效：以错误码上报 WithoutFd，且不扣减计数
+        auto reportedErrCode = std::make_shared<int32_t>(ERR_OK);
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillRepeatedly(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, IncrementalBackupOnFileReadyWithoutFd(_, _, _))
+            .WillRepeatedly([reportedErrCode](const std::string &, const std::string &, int32_t code) {
+                *reportedErrCode = code;
+                return BError(BError::Codes::OK).GetCode();
+            });
+        ErrCode ret = service->AppIncrementalExtManageInfo(FileOpenResult(EPERM), fileCount);
+        EXPECT_EQ(ret, EPERM);
+        EXPECT_EQ(*reportedErrCode, EPERM);
+        ret = service->AppIncrementalExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(*reportedErrCode, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // 仅简报句柄无效：同样按参数错误上报
+        UniqueFd validFd(open("/dev/null", O_RDONLY));
+        ret = service->AppIncrementalExtManageInfo(FileOpenResult(ERR_OK, std::move(validFd), UniqueFd(-1)),
+            fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(*reportedErrCode, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppIncrementalExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_AppIncrementalExtManageInfo_0200";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_AppExtManageInfo_0000
+ * @tc.name: SUB_ServiceIncremental_AppExtManageInfo_0000
+ * @tc.desc: 测试 AppExtManageInfo 的正常/异常分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppExtManageInfo_0000, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppExtManageInfo_0000";
+    try {
+        int32_t fileCount = 3;
+        // session 为空
+        auto session_ = service->session_;
+        service->session_ = nullptr;
+        auto ret = service->AppExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        service->session_ = session_;
+
+        // VerifyCallerAndGetCallerName 失败
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        ret = service->AppExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // 正常分支：fd >= 0 走带 fd 路径，OnBundleFileReady 返回 true，HandleCurBundleFileReady 成功
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, BackupOnFileReady(_, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
+        EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        UniqueFd fd(open("/dev/null", O_RDONLY));
+        ret = service->AppExtManageInfo(FileOpenResult(ERR_OK, std::move(fd)), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::OK).GetCode());
+
+        // 正常分支：fd >= 0 走带 fd 路径，OnBundleFileReady 返回 true，HandleCurBundleFileReady 失败
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, BackupOnFileReady(_, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
+        EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        UniqueFd fd2(open("/dev/null", O_RDONLY));
+        ret = service->AppExtManageInfo(FileOpenResult(ERR_OK, std::move(fd2)), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_AppExtManageInfo_0000";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_AppExtManageInfo_0100
+ * @tc.name: SUB_ServiceIncremental_AppExtManageInfo_0100
+ * @tc.desc: 测试 manage.json 打开失败与句柄无效时的错误上报
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppExtManageInfo_0100, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppExtManageInfo_0100";
+    try {
+        int32_t fileCount = 2;
+        // 打开失败 / 句柄无效：以错误码上报 WithoutFd，且不扣减计数
+        auto reportedErrCode = std::make_shared<int32_t>(ERR_OK);
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillRepeatedly(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, BackupOnFileReadyWithoutFd(_, _, _))
+            .WillRepeatedly([reportedErrCode](const std::string &, const std::string &, int32_t code) {
+                *reportedErrCode = code;
+                return BError(BError::Codes::OK).GetCode();
+            });
+        ErrCode ret = service->AppExtManageInfo(FileOpenResult(EPERM), fileCount);
+        EXPECT_EQ(ret, EPERM);
+        EXPECT_EQ(*reportedErrCode, EPERM);
+        ret = service->AppExtManageInfo(FileOpenResult(ERR_OK), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(*reportedErrCode, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_AppExtManageInfo_0100";
 }
 
 /**
@@ -2856,5 +3132,61 @@ HWTEST_F(EnhanceServiceManagerTest, EnhanceServiceManager_LoadService_0100, Test
     EXPECT_CALL(*dlFuncMock, dlsym(_, "Create")).WillOnce(Return(reinterpret_cast<void*>(createFunc1)));
     EXPECT_CALL(*dlFuncMock, dlsym(_, "Destroy")).WillOnce(Return(reinterpret_cast<void*>(destoryFunc)));
     EXPECT_NO_THROW(EnhanceServiceManager::GetInstance().LoadService());
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_DefaultAppExtManageInfo_0000
+ * @tc.name: SUB_ServiceIncremental_DefaultAppExtManageInfo_0000
+ * @tc.desc: 测试 DefaultAppExtManageInfo 的正常/异常分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_DefaultAppExtManageInfo_0000, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_DefaultAppExtManageInfo_0000";
+    try {
+        string bundleName = "com.example.default";
+        int32_t fileCount = 2;
+        // session 为空
+        auto session_ = service->session_;
+        service->session_ = nullptr;
+        auto ret = service->DefaultAppExtManageInfo(bundleName, UniqueFd(BConstants::INVALID_FD_NUM), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        service->session_ = session_;
+
+        // 异常分支：非法 fd 直接返回错误，不上报也不扣减计数
+        ret = service->DefaultAppExtManageInfo(bundleName, UniqueFd(BConstants::INVALID_FD_NUM), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+
+        // 正常分支：fd >= 0 走带 fd 路径，OnBundleFileReady 返回 true，HandleCurBundleFileReady 成功
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, BackupOnFileReady(_, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
+        EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        UniqueFd fd(open("/dev/null", O_RDONLY));
+        ret = service->DefaultAppExtManageInfo(bundleName, std::move(fd), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::OK).GetCode());
+
+        // 正常分支：fd >= 0，OnBundleFileReady 返回 true，HandleCurBundleFileReady 失败
+        EXPECT_CALL(*session, OnBundleExtManageInfo(_, _)).WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, BackupOnFileReady(_, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, OnBundleFileReady(_, _)).WillOnce(Return(true));
+        EXPECT_CALL(*srvMock, HandleCurBundleFileReady(_, _, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        UniqueFd fd2(open("/dev/null", O_RDONLY));
+        ret = service->DefaultAppExtManageInfo(bundleName, std::move(fd2), fileCount);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by DefaultAppExtManageInfo.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_DefaultAppExtManageInfo_0000";
 }
 }

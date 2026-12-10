@@ -340,12 +340,32 @@ ErrCode MigrateManager::IndexFileReady(const std::string &bundleName)
         HILOGE("GetScanInstance failed");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
+    // 必须在GetIndexFile之前赋值，GetIndexFile内会清空allFiles_
+    int32_t fileCount = instance ? static_cast<int32_t>(instance->allFiles_.size()) : 0;
     auto err = enhanceService->GetIndexFile(bundleName, managePath, instance);
     appStatistic_->manageJsonSize_ = BFile::GetFileSize(managePath, err);
     if (err != 0) {
         HILOGE("get index size fail err:%{public}d", err);
     }
-    return ReportAppFileReady(bundleName, string(BConstants::EXT_BACKUP_MANAGE), managePath, true);
+    UniqueFd manageFd(BConstants::INVALID_FD_NUM);
+    err = enhanceService->DefaultOpenFile(bundleName, managePath, manageFd);
+    if (err != 0 || manageFd < 0) {
+        HILOGE("open manage.json fail err:%{public}d, bundleName:%{public}s", err, bundleName.c_str());
+        return err != 0 ? err : BError(BError::Codes::SA_INVAL_ARG).GetCode();
+    }
+    auto servicePtr = servicePtr_.promote();
+    if (servicePtr == nullptr) {
+        HILOGE("service is released, bundleName:%{public}s", bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG);
+    }
+    ErrCode ret = servicePtr->DefaultAppExtManageInfo(bundleName, std::move(manageFd), fileCount);
+    if (SUCCEEDED(ret)) {
+        bool removeRet = enhanceService->RemoveFile(bundleName, managePath);
+        HILOGD("RemoveFile result:%{public}d, managePath:%{public}s", removeRet, GetAnonyPath(managePath).c_str());
+    } else {
+        HILOGW("Report manage.json failed, ret:%{public}d, bundleName:%{public}s", ret, bundleName.c_str());
+    }
+    return ret;
 }
 
 void MigrateManager::DoPacket(const string &bundleName)

@@ -61,9 +61,9 @@ bool SvcSessionManager::OnBundleFileReady(const string &bundleName, const string
     return BSvcSessionManager::sessionManager->OnBundleFileReady(bundleName, fileName);
 }
 
-UniqueFd SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, UniqueFd fd)
+ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32_t fileCount)
 {
-    return BSvcSessionManager::sessionManager->OnBundleExtManageInfo(bundleName, std::move(fd));
+    return BSvcSessionManager::sessionManager->OnBundleExtManageInfo(bundleName, fileCount);
 }
 
 void SvcSessionManager::RemoveExtInfo(const string &) {}

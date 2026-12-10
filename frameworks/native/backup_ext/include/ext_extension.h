@@ -488,7 +488,7 @@ private:
     TarMap GetIncrmentBigInfos(const vector<struct ReportFileInfo> &files);
     void UpdateFileStat(std::string filePath, uint64_t fileSize);
     void ReportAppStatistic(const std::string &func, ErrCode errCode);
-    ErrCode IndexFileReady();
+    ErrCode IndexFileReady(int32_t fileCount);
     // fileInfo cannot be empty
     ErrCode ReportAppFileReady(const std::shared_ptr<IFileInfo> &fileInfo, int &fdNum);
     ErrCode ReportNormalAppFileReady(const string &filename, const string &filePath, bool needDelete = false);
@@ -507,6 +507,9 @@ private:
     bool InitManageJsonFd();
     void CloseManageJsonFd();
     void DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>>& tmpFiles, int &ret, bool isSupportWithoutTar);
+    void AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret,
+                                 bool isSupportWithoutTar);
+    void AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, int &ret, bool isSupportWithoutTar);
     void WaitforFdAppendComplete(std::vector<std::shared_ptr<IFileInfo>> &files);
     std::string FileInfoToString(std::shared_ptr<IFileInfo> fileInfo);
     std::shared_mutex lock_;

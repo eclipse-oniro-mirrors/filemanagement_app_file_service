@@ -398,9 +398,6 @@ ErrCode Service::AppFileReady(const string &fileName, UniqueFd fd, int32_t errCo
             HILOGE("AppFileReady error, filename is not valid, fileName:%{public}s", GetAnonyPath(fileName).c_str());
             return BError(BError::Codes::SA_INVAL_ARG);
         }
-        if (fileName == BConstants::EXT_BACKUP_MANAGE) {
-            fd = session_->OnBundleExtManageInfo(callerName, move(fd));
-        }
         bool fdFlag = fd < 0 ? true : false;
         fdFlag ? session_->GetServiceReverseProxy()->BackupOnFileReadyWithoutFd(callerName, fileName, errCode)
                : session_->GetServiceReverseProxy()->BackupOnFileReady(callerName, fileName, move(fd), errCode);
@@ -421,6 +418,11 @@ ErrCode Service::AppFileReady(const string &fileName, UniqueFd fd, int32_t errCo
         HILOGE("Unexpected exception");
         return EPERM;
     }
+}
+
+ErrCode Service::AppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    return DoAppExtManageInfo(openResult, fileCount, false);
 }
 
 ErrCode Service::AppFileReadysWithoutFd(const BStringRawData &abnormalfileNamesRD, const vector<int> &errCodes)

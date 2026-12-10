@@ -586,4 +586,19 @@ ErrCode Service::GetIncrementalFileHandles(const std::string &bundleName, const 
 {
     return BError(BError::Codes::OK);
 }
+
+ErrCode Service::AppExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    return BError(BError::Codes::OK);
+}
+
+ErrCode Service::AppIncrementalExtManageInfo(const FileOpenResult &openResult, int32_t fileCount)
+{
+    return BError(BError::Codes::OK);
+}
+
+ErrCode Service::DefaultAppExtManageInfo(const std::string &bundleName, UniqueFd fd, int32_t fileCount)
+{
+    return BError(BError::Codes::OK);
+}
 } // namespace OHOS::FileManagement::Backup
