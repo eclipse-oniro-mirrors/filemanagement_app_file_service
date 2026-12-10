@@ -65,6 +65,8 @@ public:
     virtual ErrCode CleanBundleTempDir() = 0;
     virtual void AsyncTaskIncreRestoreSpecialVersion() = 0;
     virtual void GetTarIncludes(const std::string &, std::unordered_map<std::string, struct ReportFileInfo> &) = 0;
+    virtual std::vector<ExtManageInfo> GetExtManageInfo(bool) = 0;
+    virtual bool HasFileMigratedToRootDirViaClone(const ExtManageInfo &) = 0;
     virtual ErrCode GetIncrementalRpFileHandle(const string &fileName, int32_t &fdErrCode) = 0;
     virtual ErrCode GetIncrementalFileHandles(const BStringRawData &fileNames,
                                               std::vector<FileOpenResult> &openResults) = 0;
@@ -127,6 +129,8 @@ public:
     MOCK_METHOD(void, StartFwkTimer, (bool &));
     MOCK_METHOD(void, GetTarIncludes, (const std::string &,
         (std::unordered_map<std::string, struct ReportFileInfo> &)));
+    MOCK_METHOD(std::vector<ExtManageInfo>, GetExtManageInfo, (bool));
+    MOCK_METHOD(bool, HasFileMigratedToRootDirViaClone, (const ExtManageInfo &));
 };
 } // namespace OHOS::FileManagement::Backup
 #endif // OHOS_FILEMGMT_BACKUP_EXT_EXTENSION_MOCK_H

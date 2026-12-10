@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -23,8 +23,10 @@
 #include <chrono>
 #include <cinttypes>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <fnmatch.h>
+#include <functional>
 #include <iomanip>
 #include <iterator>
 #include <map>
@@ -69,6 +71,7 @@
 #include "clone_file_info_backup_rdbstore.h"
 #include "filemgmt_libhilog.h"
 #include "hitrace_meter.h"
+#include "restore_integrity_check_parallel.h"
 #include "sandbox_helper.h"
 #include "service_client.h"
 #include "tar_file.h"
@@ -291,32 +294,20 @@ std::map<std::string, std::pair<off_t, bool>> BackupExtExtension::GetIdxFileInfo
 
 void BackupExtExtension::CheckTmpDirFileInfos(bool isSpecialVersion)
 {
-    ErrFileInfo errFiles;
+    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    auto startTime = std::chrono::steady_clock::now();
     auto idxFileInfos = GetIdxFileInfos(isSpecialVersion);
-    struct stat attr;
-    for (const auto &it : idxFileInfos) {
-        const auto &filePath = StringUtils::NormalizeLexicalPath(it.first);
-        const auto &[fileSize, isMigrated] = it.second;
-        if (StringUtils::IsSandboxAncoPath(filePath) || !BDir::IsFilePathValid(filePath)) {
-            continue;
-        }
-        if (isMigrated) {
-            // Already migrated to root dir, check later
-            endFileInfos_[filePath] = fileSize;
-            continue;
-        }
-        if (filePath.size() >= PATH_MAX || stat(filePath.data(), &attr) == -1) {
-            HILOGE("(Debug) Failed to get stat of %{public}s, errno = %{public}d", GetAnonyPath(filePath).c_str(),
-                errno);
-            errFiles[filePath].emplace_back(errno);
-        } else if (fileSize != attr.st_size && (!S_ISDIR(attr.st_mode))) {
-            HILOGE("(Debug) RecFile:%{public}s size err, recSize: %{public}" PRId64 ", idxSize: %{public}" PRId64 "",
-                   GetAnonyPath(filePath).c_str(), attr.st_size, fileSize);
-            errFiles[filePath] = std::vector<int>();
-        }
-    }
-    HILOGE("(Debug) Temp file check result: Total file: %{public}zu, err file: %{public}zu", idxFileInfos.size(),
-        errFiles.size());
+    size_t workerCount = BIntegrityCheck::GetIntegrityCheckWorkerCount(idxFileInfos.size());
+    std::vector<BIntegrityCheck::TmpDirCheckShardResult> shardResults(workerCount);
+    BIntegrityCheck::RunTmpDirCheckShards(idxFileInfos, workerCount, shardResults);
+    ErrFileInfo errFiles;
+    BIntegrityCheck::MergeTmpDirCheckResults(shardResults, endFileInfos_, errFiles);
+    auto spendMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startTime).count();
+    HILOGE("(Debug) Temp file check result, bundle: %{public}s, special: %{public}d, workers: %{public}zu, "
+        "total: %{public}zu, err: %{public}zu, endFiles: %{public}zu, spend: %{public}" PRId64 " ms",
+        bundleName_.c_str(), static_cast<int32_t>(isSpecialVersion), workerCount, idxFileInfos.size(),
+        errFiles.size(), endFileInfos_.size(), static_cast<int64_t>(spendMs));
     if (!errFiles.empty()) {
         HILOGE("(Debug) The received file and idx is not same");
         std::stringstream ss;
@@ -333,23 +324,13 @@ void BackupExtExtension::CheckTmpDirFileInfos(bool isSpecialVersion)
 
 tuple<bool, vector<string>> BackupExtExtension::CheckRestoreFileInfos()
 {
+    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    auto startTime = std::chrono::steady_clock::now();
     vector<string> errFiles;
-    struct stat curFileStat {};
-    for (const auto &it : endFileInfos_) {
-        if (StringUtils::IsSandboxAncoPath(it.first) || !BDir::IsFilePathValid(it.first)) {
-            continue;
-        }
-        if (lstat(it.first.c_str(), &curFileStat) != 0) {
-            HILOGE("Failed to lstat %{public}s, err = %{public}d", GetAnonyPath(it.first).c_str(), errno);
-            errFiles.emplace_back(it.first);
-            errFileInfos_[it.first].emplace_back(errno);
-        } else if (curFileStat.st_size != it.second && (!S_ISDIR(curFileStat.st_mode))) {
-            HILOGE("File size error, file: %{public}s, idx: %{public}" PRId64 ", act: %{public}" PRId64 "",
-                GetAnonyPath(it.first).c_str(), it.second, curFileStat.st_size);
-            errFiles.emplace_back(it.first);
-            errFileInfos_[it.first].emplace_back(errno);
-        }
-    }
+    size_t workerCount = BIntegrityCheck::GetIntegrityCheckWorkerCount(endFileInfos_.size());
+    std::vector<BIntegrityCheck::RestoreCheckShardResult> shardResults(workerCount);
+    BIntegrityCheck::RunRestoreCheckShards(endFileInfos_, workerCount, shardResults);
+    BIntegrityCheck::MergeRestoreCheckResults(shardResults, errFiles, errFileInfos_);
     for (const auto &it : errFileInfos_) {
         if (!it.first.empty() && it.first.front() == '#') {
             errFiles.emplace_back(it.first.substr(1));
@@ -362,8 +343,11 @@ tuple<bool, vector<string>> BackupExtExtension::CheckRestoreFileInfos()
             HILOGE("(Debug)  errfileInfos file = %{public}s -> %{public}d", GetAnonyPath(it.first).c_str(), codeIt);
         }
     }
-    HILOGE("(Debug) End file check result Total file: %{public}zu, err file: %{public}zu", endFileInfos_.size(),
-        errFileInfos_.size());
+    auto spendMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startTime).count();
+    HILOGE("(Debug) End file check result, bundle: %{public}s, workers: %{public}zu, total: %{public}zu, "
+        "err: %{public}zu, errFiles: %{public}zu, spend: %{public}" PRId64 " ms", bundleName_.c_str(), workerCount,
+        endFileInfos_.size(), errFileInfos_.size(), errFiles.size(), static_cast<int64_t>(spendMs));
     size_t diff = endFileInfos_.size() > errFileInfos_.size() ? (endFileInfos_.size() - errFileInfos_.size()) : 0;
     appStatistic_->totalRestoreFileCount_ = static_cast<uint32_t>(diff);
     if (errFiles.size()) {

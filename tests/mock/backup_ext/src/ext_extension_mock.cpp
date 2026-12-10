@@ -198,4 +198,14 @@ void BackupExtExtension::GetTarIncludes(const string &tarName, unordered_map<str
     BExtExtension::extExtension->GetTarIncludes(tarName, infos);
 }
 
+std::vector<ExtManageInfo> BackupExtExtension::GetExtManageInfo(bool isSpecialVersion)
+{
+    return BExtExtension::extExtension->GetExtManageInfo(isSpecialVersion);
+}
+
+bool BackupExtExtension::HasFileMigratedToRootDirViaClone(const ExtManageInfo &item)
+{
+    return BExtExtension::extExtension->HasFileMigratedToRootDirViaClone(item);
+}
+
 } // namespace OHOS::FileManagement::Backup

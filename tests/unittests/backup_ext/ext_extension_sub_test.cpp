@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -13,12 +13,19 @@
  * limitations under the License.
  */
 
+#include <algorithm>
+#include <atomic>
+#include <climits>
 #include <fcntl.h>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <tuple>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -45,6 +52,7 @@
 namespace OHOS::FileManagement::Backup {
 using namespace std;
 using namespace testing;
+using namespace BIntegrityCheck;
 
 namespace {
 const string FILE_NAME = "1.txt";
@@ -406,6 +414,382 @@ HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckRstoreFileInfos_Test_0300, 
     result = extExtension->CheckRestoreFileInfos();
     EXPECT_TRUE(std::get<0>(result));
     GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckRstoreFileInfos_Test_0300";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Test_0100
+ * @tc.name: Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Test_0100
+ * @tc.desc: 测试完整性校验并行度计算
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Test_0100";
+    EXPECT_EQ(GetIntegrityCheckWorkerCount(0), 1);
+    EXPECT_EQ(GetIntegrityCheckWorkerCount(1), 1);
+    EXPECT_EQ(GetIntegrityCheckWorkerCount(BConstants::INTEGRITY_CHECK_MIN_FILE_COUNT - 1), 1);
+    size_t workers = GetIntegrityCheckWorkerCount(BConstants::INTEGRITY_CHECK_MIN_FILE_COUNT * 100);
+    EXPECT_GE(workers, 1);
+    EXPECT_LE(workers, BConstants::INTEGRITY_CHECK_MAX_WORKERS);
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_GetIntegrityCheckWorkerCount_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100
+ * @tc.name: Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100
+ * @tc.desc: 测试完整性校验分片连续覆盖全部输入
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100";
+    const size_t fileCount = 100;
+    const size_t workerCount = 4;
+    IdxFileInfo idxFileInfos;
+    for (size_t i = 0; i < fileCount; ++i) {
+        idxFileInfos["integrity_shard_range/" + std::to_string(i)] =
+            std::make_pair(static_cast<off_t>(0), true);
+    }
+    std::vector<TmpDirCheckShardResult> shardResults(workerCount);
+    RunTmpDirCheckShards(idxFileInfos, workerCount, shardResults);
+    ASSERT_EQ(shardResults.size(), workerCount);
+    size_t total = 0;
+    for (const auto &shardResult : shardResults) {
+        EXPECT_EQ(shardResult.migratedFiles.size(), fileCount / workerCount);
+        total += shardResult.migratedFiles.size();
+    }
+    EXPECT_EQ(total, fileCount);
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_RunTmpDirCheckShards_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckTmpDirFileShard_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckTmpDirFileShard_Test_0100
+ * @tc.desc: 测试恢复前检查分片结果与合并
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckTmpDirFileShard_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckTmpDirFileShard_Test_0100";
+    IdxFileInfo idxFileInfos;
+    for (int i = 0; i < 3; ++i) {
+        string path = PATH_BUNDLE_BACKUP_HOME + "/restore/integrity_shard/" + to_string(i);
+        idxFileInfos[path] = std::make_pair(static_cast<off_t>(0), false);
+    }
+    string migratedPath = "integrity_shard/migrated.txt";
+    idxFileInfos[migratedPath] = std::make_pair(static_cast<off_t>(128), true);
+
+    std::vector<TmpDirCheckShardResult> shardResults(1);
+    RunTmpDirCheckShards(idxFileInfos, 1, shardResults);
+    const auto &result = shardResults.front();
+    EXPECT_EQ(result.migratedFiles.size(), 1);
+    EXPECT_EQ(result.errFiles.size(), 3);
+
+    EndFileInfo endFileInfos;
+    ErrFileInfo errFiles;
+    MergeTmpDirCheckResults(shardResults, endFileInfos, errFiles);
+    EXPECT_EQ(endFileInfos[migratedPath], 128);
+    EXPECT_EQ(errFiles.size(), 3);
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckTmpDirFileShard_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckTmpDirFileShard_RealFile_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckTmpDirFileShard_RealFile_Test_0100
+ * @tc.desc: 测试临时目录分片对真实文件、目录、缺失文件和长路径的处理
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckTmpDirFileShard_RealFile_Test_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckTmpDirFileShard_RealFile_Test_0100";
+    string dir = PATH_BUNDLE_BACKUP_HOME + "/restore/integrity_shard_real";
+    system(("rm -rf " + dir).c_str());
+    system(("mkdir -p " + dir + "/subdir").c_str());
+    {
+        std::ofstream(dir + "/ok.txt") << "1234";
+        std::ofstream(dir + "/bad.txt") << "1234";
+    }
+    IdxFileInfo idxFileInfos;
+    idxFileInfos[dir + "/ok.txt"] = std::make_pair(static_cast<off_t>(4), false);
+    idxFileInfos[dir + "/bad.txt"] = std::make_pair(static_cast<off_t>(8), false);
+    idxFileInfos[dir + "/subdir"] = std::make_pair(static_cast<off_t>(8), false);
+    idxFileInfos[dir + "/missing.txt"] = std::make_pair(static_cast<off_t>(4), false);
+    idxFileInfos["integrity_shard_real/migrated.txt"] = std::make_pair(static_cast<off_t>(8), true);
+
+    std::vector<TmpDirCheckShardResult> shardResults(1);
+    RunTmpDirCheckShards(idxFileInfos, 1, shardResults);
+    const auto &result = shardResults.front();
+    EXPECT_EQ(result.migratedFiles.size(), 1);
+    EXPECT_EQ(result.errFiles.size(), 2);
+    EXPECT_EQ(result.errFiles.count(dir + "/ok.txt"), 0);
+    EXPECT_EQ(result.errFiles.count(dir + "/subdir"), 0);
+    EXPECT_EQ(result.errFiles.count(dir + "/bad.txt"), 1);
+    EXPECT_EQ(result.errFiles.count(dir + "/missing.txt"), 1);
+    system(("rm -rf " + dir).c_str());
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckTmpDirFileShard_RealFile_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckTmpDirFileShard_LongPath_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckTmpDirFileShard_LongPath_Test_0100
+ * @tc.desc: 测试临时目录分片对达到 PATH_MAX 的路径直接判错
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckTmpDirFileShard_LongPath_Test_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckTmpDirFileShard_LongPath_Test_0100";
+    IdxFileInfo idxFileInfos;
+    idxFileInfos[std::string(PATH_MAX, 'a')] = std::make_pair(static_cast<off_t>(0), false);
+    std::vector<TmpDirCheckShardResult> shardResults(1);
+    RunTmpDirCheckShards(idxFileInfos, 1, shardResults);
+    const auto &result = shardResults.front();
+    EXPECT_EQ(result.errFiles.size(), 1);
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckTmpDirFileShard_LongPath_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckTmpDirFileShard_SkipPath_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckTmpDirFileShard_SkipPath_Test_0100
+ * @tc.desc: 测试临时目录分片跳过非法路径与 ANCO 路径
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckTmpDirFileShard_SkipPath_Test_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckTmpDirFileShard_SkipPath_Test_0100";
+    IdxFileInfo idxFileInfos;
+    idxFileInfos["../integrity_shard_skip.txt"] = std::make_pair(static_cast<off_t>(0), false);
+    idxFileInfos[BConstants::PATH_PUBLIC_HOME + BConstants::FUSE_ANCO_DIR + "/skip.txt"] =
+        std::make_pair(static_cast<off_t>(0), false);
+    std::vector<TmpDirCheckShardResult> shardResults(1);
+    RunTmpDirCheckShards(idxFileInfos, 1, shardResults);
+    const auto &result = shardResults.front();
+    EXPECT_TRUE(result.errFiles.empty());
+    EXPECT_TRUE(result.migratedFiles.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckTmpDirFileShard_SkipPath_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckRestoreFileShard_RealFile_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckRestoreFileShard_RealFile_Test_0100
+ * @tc.desc: 测试恢复后分片对真实文件、目录和大小不一致的处理
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckRestoreFileShard_RealFile_Test_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckRestoreFileShard_RealFile_Test_0100";
+    string dir = PATH_BUNDLE_BACKUP_HOME + "/restore/integrity_restore_real";
+    system(("rm -rf " + dir).c_str());
+    system(("mkdir -p " + dir + "/subdir").c_str());
+    {
+        std::ofstream(dir + "/ok.txt") << "1234";
+        std::ofstream(dir + "/bad.txt") << "1234";
+    }
+    EndFileInfo endFileInfos;
+    endFileInfos[dir + "/ok.txt"] = 4;
+    endFileInfos[dir + "/bad.txt"] = 8;
+    endFileInfos[dir + "/subdir"] = 8;
+    endFileInfos[dir + "/missing.txt"] = 4;
+
+    std::vector<RestoreCheckShardResult> shardResults(1);
+    RunRestoreCheckShards(endFileInfos, 1, shardResults);
+    const auto &result = shardResults.front();
+    EXPECT_EQ(result.errInfos.size(), 2);
+    bool hasBadFile = false;
+    bool hasMissingFile = false;
+    for (const auto &entry : result.errInfos) {
+        hasBadFile = hasBadFile || (*entry.first == dir + "/bad.txt");
+        hasMissingFile = hasMissingFile || (*entry.first == dir + "/missing.txt");
+    }
+    EXPECT_TRUE(hasBadFile);
+    EXPECT_TRUE(hasMissingFile);
+    system(("rm -rf " + dir).c_str());
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckRestoreFileShard_RealFile_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_RunCheckShards_ZeroWorkers_Test_0100
+ * @tc.name: Ext_Extension_Sub_RunCheckShards_ZeroWorkers_Test_0100
+ * @tc.desc: 测试分片数为 0 时直接跳过检查
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_RunCheckShards_ZeroWorkers_Test_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_RunCheckShards_ZeroWorkers_Test_0100";
+    IdxFileInfo idxFileInfos;
+    idxFileInfos["zero_workers/one.txt"] = std::make_pair(static_cast<off_t>(0), false);
+    std::vector<TmpDirCheckShardResult> tmpResults;
+    RunTmpDirCheckShards(idxFileInfos, 0, tmpResults);
+    EXPECT_TRUE(tmpResults.empty());
+
+    EndFileInfo endFileInfos;
+    endFileInfos["zero_workers/two.txt"] = 0;
+    std::vector<RestoreCheckShardResult> restoreResults;
+    RunRestoreCheckShards(endFileInfos, 0, restoreResults);
+    EXPECT_TRUE(restoreResults.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_RunCheckShards_ZeroWorkers_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckTmpDirFileInfos_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckTmpDirFileInfos_Test_0100
+ * @tc.desc: 测试索引与临时目录一致和不一致两种结果
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckTmpDirFileInfos_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckTmpDirFileInfos_Test_0100";
+    string restoreDir = PATH_BUNDLE_BACKUP_HOME + "/restore";
+    system(("mkdir -p " + restoreDir).c_str());
+    string existingPath = restoreDir + "/check_tmp_existing.txt";
+    string migratedPath = restoreDir + "/check_tmp_migrated.txt";
+    {
+        std::ofstream(existingPath) << "1234";
+    }
+    std::vector<ExtManageInfo> manageInfos(3);
+    manageInfos[0].hashName = "check_tmp_existing.txt";
+    manageInfos[0].sta.st_size = 4;
+    manageInfos[1].hashName = "check_tmp_missing.txt";
+    manageInfos[1].sta.st_size = 4;
+    manageInfos[2].hashName = "check_tmp_migrated.txt";
+    manageInfos[2].fileName = migratedPath;
+    manageInfos[2].sta.st_size = 8;
+    EXPECT_CALL(*extExtensionMock, GetExtManageInfo(false)).WillOnce(Return(manageInfos));
+    EXPECT_CALL(*extExtensionMock, HasFileMigratedToRootDirViaClone(_))
+        .WillRepeatedly(Invoke([](const ExtManageInfo &item) { return item.hashName == "check_tmp_migrated.txt"; }));
+
+    extExtension->endFileInfos_.clear();
+    extExtension->CheckTmpDirFileInfos(false);
+    EXPECT_EQ(extExtension->endFileInfos_.size(), 1);
+    EXPECT_EQ(extExtension->endFileInfos_.count(existingPath), 0);
+    EXPECT_EQ(extExtension->endFileInfos_[migratedPath], 8);
+
+    std::vector<ExtManageInfo> validInfos {manageInfos[0]};
+    EXPECT_CALL(*extExtensionMock, GetExtManageInfo(false)).WillOnce(Return(validInfos));
+    extExtension->CheckTmpDirFileInfos(false);
+    EXPECT_EQ(extExtension->endFileInfos_.size(), 1);
+    system(("rm -rf " + restoreDir).c_str());
+    extExtension->endFileInfos_.clear();
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckTmpDirFileInfos_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckRstoreFileInfos_Parallel_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckRstoreFileInfos_Parallel_Test_0100
+ * @tc.desc: 测试恢复后检查并行路径的错误聚合与分片一致性
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckRstoreFileInfos_Parallel_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckRstoreFileInfos_Parallel_Test_0100";
+    extExtension->endFileInfos_.clear();
+    extExtension->errFileInfos_.clear();
+    const size_t fileCount = 100;
+    string dir = PATH_BUNDLE_BACKUP_HOME + "/restore/integrity_parallel";
+    for (size_t i = 0; i < fileCount; ++i) {
+        extExtension->endFileInfos_[dir + "/" + std::to_string(i)] = 0;
+    }
+    auto result = extExtension->CheckRestoreFileInfos();
+    EXPECT_FALSE(std::get<0>(result));
+    EXPECT_EQ(std::get<1>(result).size(), fileCount);
+    EXPECT_EQ(extExtension->errFileInfos_.size(), fileCount);
+
+    const auto &endFileInfos = extExtension->endFileInfos_;
+    std::vector<RestoreCheckShardResult> serialResults(1);
+    RunRestoreCheckShards(endFileInfos, 1, serialResults);
+    std::vector<RestoreCheckShardResult> shardResults(2);
+    RunRestoreCheckShards(endFileInfos, 2, shardResults);
+    auto toComparable = [](const std::vector<std::pair<const std::string *, int>> &infos) {
+        std::vector<std::pair<std::string, int>> result;
+        result.reserve(infos.size());
+        for (const auto &[filePath, errCode] : infos) {
+            result.emplace_back(*filePath, errCode);
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+    };
+    auto shardInfos = shardResults[0].errInfos;
+    shardInfos.insert(shardInfos.end(), shardResults[1].errInfos.begin(), shardResults[1].errInfos.end());
+    EXPECT_EQ(shardInfos.size(), fileCount);
+    EXPECT_EQ(serialResults.front().errInfos.size(), fileCount);
+    auto shardComparable = toComparable(shardInfos);
+    auto serialComparable = toComparable(serialResults.front().errInfos);
+    EXPECT_EQ(shardComparable.size(), serialComparable.size());
+    for (size_t i = 0; i < std::min(shardComparable.size(), serialComparable.size()); ++i) {
+        if (shardComparable[i] != serialComparable[i]) {
+            GTEST_LOG_(INFO) << "first mismatch at " << i << ": " << shardComparable[i].first << ":"
+                             << shardComparable[i].second << " vs " << serialComparable[i].first << ":"
+                             << serialComparable[i].second;
+            break;
+        }
+    }
+    EXPECT_EQ(shardComparable, serialComparable);
+
+    extExtension->endFileInfos_.clear();
+    extExtension->errFileInfos_.clear();
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckRstoreFileInfos_Parallel_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_Sub_CheckRstoreFileInfos_SkipPath_Test_0100
+ * @tc.name: Ext_Extension_Sub_CheckRstoreFileInfos_SkipPath_Test_0100
+ * @tc.desc: 测试恢复后检查跳过非法路径与 ANCO 路径
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(ExtExtensionSubTest, Ext_Extension_Sub_CheckRstoreFileInfos_SkipPath_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_Sub_CheckRstoreFileInfos_SkipPath_Test_0100";
+    extExtension->endFileInfos_.clear();
+    extExtension->errFileInfos_.clear();
+    extExtension->endFileInfos_["../integrity_skip.txt"] = 0;
+    extExtension->endFileInfos_[BConstants::PATH_PUBLIC_HOME + BConstants::FUSE_ANCO_DIR + "/skip.txt"] = 0;
+    string missingPath = PATH_BUNDLE_BACKUP_HOME + "/restore/integrity_skip/missing.txt";
+    extExtension->endFileInfos_[missingPath] = 0;
+    auto result = extExtension->CheckRestoreFileInfos();
+    EXPECT_FALSE(std::get<0>(result));
+    EXPECT_EQ(std::get<1>(result).size(), 1);
+    EXPECT_EQ(std::get<1>(result).front(), missingPath);
+    EXPECT_EQ(extExtension->errFileInfos_.size(), 1);
+    extExtension->endFileInfos_.clear();
+    extExtension->errFileInfos_.clear();
+    GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_Sub_CheckRstoreFileInfos_SkipPath_Test_0100";
 }
 
 /**

@@ -6,3 +6,9 @@ target
 *.vcxproj
 *.vcxproj.filters
 *.vcxproj.user
+
+# ODK bridge workspaces
+codespec/
+docs/superpowers/
+matspec/
+.matspec-cli/

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022-2024 Huawei Device Co., Ltd.
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -82,6 +82,10 @@ constexpr int INVALID_USER_ID = -1;
 constexpr int BACKUP_UID = 1089;
 constexpr int EXTENSION_THREAD_POOL_COUNT = 1;
 constexpr int BACKUP_LOADSA_TIMEOUT_MS = 5000;
+
+// Restore integrity check parallel settings
+constexpr size_t INTEGRITY_CHECK_MAX_WORKERS = 4;
+constexpr size_t INTEGRITY_CHECK_MIN_FILE_COUNT = 64;
 
 constexpr int DECIMAL_BASE = 10; // 十进制基数
 
