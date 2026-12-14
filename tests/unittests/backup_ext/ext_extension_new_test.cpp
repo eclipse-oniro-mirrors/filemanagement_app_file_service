@@ -146,11 +146,13 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_ReportNormalAppFileReady_Test_0100, 
 {
     GTEST_LOG_(INFO) << "ExtExtensionSubTest-begin Ext_Extension_ReportNormalAppFileReady_Test_0100";
     ASSERT_TRUE(extExtension_ != nullptr);
-    errno = ERR_NO_PERMISSION;
-    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(-1));
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
+        errno = ERR_NO_PERMISSION;
+        return -1;
+    });
     string filename = "app_file_ready_test";
     string filePath = "/tmp";
-    EXPECT_EQ(extExtension_->ReportNormalAppFileReady(filename, filePath, false), 0);
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady(filename, filePath, false), ERR_NO_PERMISSION);
     GTEST_LOG_(INFO) << "ExtExtensionSubTest-end Ext_Extension_ReportNormalAppFileReady_Test_0100";
 }
 
