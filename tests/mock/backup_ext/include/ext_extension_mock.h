@@ -32,6 +32,7 @@ public:
     virtual ErrCode PublishFile(const std::string &) = 0;
     virtual ErrCode PublishIncrementalFile(const string &) = 0;
     virtual ErrCode HandleBackup(bool) = 0;
+    virtual void LoadErrnoSkipConfig() = 0;
     virtual int DoBackup(TarMap &, TarMap &, map<string, size_t> &, uint32_t, uint32_t) = 0;
     virtual int DoRestore(const string &, const off_t) = 0;
     virtual int DoIncrementalRestore() = 0;
@@ -88,6 +89,7 @@ public:
     MOCK_METHOD(ErrCode, PublishFile, (const std::string &));
     MOCK_METHOD(ErrCode, PublishIncrementalFile, (const string &));
     MOCK_METHOD(ErrCode, HandleBackup, (bool));
+    MOCK_METHOD(void, LoadErrnoSkipConfig, ());
     MOCK_METHOD(int, DoBackup, (TarMap &, TarMap &, (map<string, size_t> &), uint32_t, uint32_t));
     MOCK_METHOD(int, DoRestore, (const string &, const off_t));
     MOCK_METHOD(int, DoIncrementalRestore, ());

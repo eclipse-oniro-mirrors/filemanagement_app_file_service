@@ -72,6 +72,7 @@ ohos_shared_library("backup_utils") {
     "src/b_json/b_json_entity_onbackupex_ret.cpp",
     "src/b_json/b_json_service_disposal_config.cpp",
     "src/b_json/b_report_entity.cpp",
+    "src/b_json/b_errno_skip_config.cpp",
     "src/b_jsonutil/b_jsonutil.cpp",
     "src/b_ohos/startup/backup_para.cpp",
     "src/b_process/b_guard_cwd.cpp",

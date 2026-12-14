@@ -185,4 +185,9 @@ std::string ExtBackup::GetCallerBundleName() const
 {
     return BExtBackup::extBackup->GetCallerBundleName();
 }
+
+std::vector<int> ExtBackup::GetSkipErrno() const
+{
+    return BExtBackup::extBackup->GetSkipErrno();
+}
 } // namespace OHOS::FileManagement::Backup

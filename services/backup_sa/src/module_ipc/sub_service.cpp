@@ -681,6 +681,11 @@ void Service::SetWant(AAFwk::Want &want, const BundleName &bundleName, const BCo
     want.SetParam(BConstants::EXTENSION_BATCH_SIZE_PARA, session_->GetBatchSize(bundleName));
     want.SetParam(BConstants::EXTENSION_RESTORE_SCENE_PARA, session_->GetRestoreScene(bundleName));
     want.SetParam(BConstants::EXTENSION_CALLER_BUNDLE_NAME_PARA, session_->GetSessionCallerName());
+    // 需跳过的错误码随 Want 下发，扩展侧打开文件失败时直接按列表判定
+    std::vector<int> skipErrno = GetSkipErrno(bundleName);
+    if (!skipErrno.empty()) {
+        want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, skipErrno);
+    }
 }
 
 std::vector<std::string> Service::GetSupportBackupBundleNames(vector<BJsonEntityCaps::BundleInfo> &backupInfos,

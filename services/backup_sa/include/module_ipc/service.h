@@ -713,6 +713,14 @@ private:
     ErrCode IncrementalBackupSA(std::string bundleName);
 
     void SetWant(AAFwk::Want &want, const BundleName &bundleName, const BConstants::ExtensionAction &action);
+    /**
+     * @brief 获取当前应用打开文件时需跳过的错误码列表，供启动扩展的 Want 透传
+     *
+     * @param bundleName 应用包名（含 index 信息）
+     * @return 需跳过的错误码列表；enhance 服务不可用或未配置时返回空列表
+     * @note 配置由 enhanceService 下发，SA 负责按包名解析，扩展侧直接使用
+     */
+    std::vector<int> GetSkipErrno(const std::string &bundleName);
 
     /**
      * @brief GetBackupInfo 任务执行

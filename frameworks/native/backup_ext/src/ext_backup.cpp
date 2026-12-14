@@ -217,6 +217,7 @@ ErrCode ExtBackup::GetParament(const AAFwk::Want &want)
                backupExtInfo_.c_str(), backupScene_.c_str(), ancoFileListClone_.c_str());
     }
     callerBundleName_ = want.GetStringParam(BConstants::EXTENSION_CALLER_BUNDLE_NAME_PARA);
+    skipErrno_ = want.GetIntArrayParam(BConstants::EXTENSION_SKIP_ERRNO_PARA);
     /* backup don't need parament. */
     HILOGI("supportWithoutTar_ is %{public}d, batchSize_ is %{public}d, callerBundleName is %{public}s",
         supportWithoutTar_, batchSize_, callerBundleName_.c_str());
@@ -405,5 +406,10 @@ BConstants::ExtensionRestoreScene ExtBackup::GetRestoreScene() const
 std::string ExtBackup::GetCallerBundleName() const
 {
     return callerBundleName_;
+}
+
+std::vector<int> ExtBackup::GetSkipErrno() const
+{
+    return skipErrno_;
 }
 } // namespace OHOS::FileManagement::Backup

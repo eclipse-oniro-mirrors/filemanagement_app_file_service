@@ -60,6 +60,7 @@ public:
     MOCK_METHOD(void, StartDefaultPacket, (const std::string &, std::shared_ptr<ScanResultManager> &));
     MOCK_METHOD(int32_t, MakeDir, (const std::string &));
     MOCK_METHOD(int32_t, DestroyDefaultTask, (const std::string &));
+    MOCK_METHOD(int32_t, GetErrnoSkipConfig, (const std::string &, std::string &));
 };
 } // namespace OHOS::FileManagement::Backup
 #endif // OHOS_FILEMGMT_BACKUP_MOCK_IENHANCE_SERVICE_H

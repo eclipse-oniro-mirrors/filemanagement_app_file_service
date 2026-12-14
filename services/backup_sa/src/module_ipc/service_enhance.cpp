@@ -16,7 +16,10 @@
 #include "module_ipc/service.h"
 
 #include "b_error/b_error.h"
+#include "b_json/b_errno_skip_config.h"
+#include "b_jsonutil/b_jsonutil.h"
 #include "filemgmt_libhilog.h"
+#include "hitrace_meter.h"
 #include "module_ipc/enhance_service_manager.h"
 
 #include <string>
@@ -191,5 +194,30 @@ ErrCode Service::StartAncoMove(AncoRestoreResult &ancoRestoreRes)
         HILOGE("StartAncoMove error, ret:%{public}d", ret);
     }
     return ret;
+}
+
+std::vector<int> Service::GetSkipErrno(const std::string &bundleName)
+{
+    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    std::string config;
+    auto func = [&](IEnhanceService *enhanceService, const std::string &callerName) {
+        return enhanceService->GetErrnoSkipConfig(callerName, config);
+    };
+    ErrCode ret = ExecuteEnhanceServiceOperationWithAuth(func);
+    if (ret != ERR_OK) {
+        // 取配置失败时返回空列表，扩展侧仍会跳过硬编码的默认错误码
+        HILOGE("Get errno skip config failed, ret:%{public}d", ret);
+        return {};
+    }
+    // 配置由 enhanceService 下发，此处按应用解析，扩展侧只使用错误码列表
+    BErrnoSkipConfig errnoSkipConfig;
+    if (!errnoSkipConfig.RefreshFromJson(config)) {
+        HILOGI("No valid errno skip config for %{public}s", bundleName.c_str());
+        return {};
+    }
+    std::set<int32_t> skipErrno = errnoSkipConfig.GetSkipErrno(
+        BJsonUtil::ParseBundleNameIndexStr(bundleName).bundleName);
+    HILOGI("Skip errno of %{public}s, size:%{public}zu", bundleName.c_str(), skipErrno.size());
+    return {skipErrno.begin(), skipErrno.end()};
 }
 }  // namespace OHOS::FileManagement::Backup

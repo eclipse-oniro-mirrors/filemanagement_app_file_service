@@ -61,6 +61,7 @@ public:
     virtual int32_t GetBatchSize() const = 0;
     virtual BConstants::ExtensionRestoreScene GetRestoreScene() const;
     virtual std::string GetCallerBundleName() const = 0;
+    virtual std::vector<int> GetSkipErrno() const = 0;
 public:
     virtual std::unique_ptr<NativeReference> LoadSystemModuleByEngine(napi_env, const std::string&, const napi_value*,
         size_t) = 0;
@@ -115,6 +116,7 @@ public:
     MOCK_METHOD(int32_t, GetBatchSize, (), (const));
     MOCK_METHOD(BConstants::ExtensionRestoreScene, GetRestoreScene, (), (const));
     MOCK_METHOD(std::string, GetCallerBundleName, (), (const));
+    MOCK_METHOD((std::vector<int>), GetSkipErrno, (), (const));
 public:
     MOCK_METHOD((std::unique_ptr<NativeReference>), LoadSystemModuleByEngine, (napi_env, const std::string&,
         const napi_value*, size_t));
