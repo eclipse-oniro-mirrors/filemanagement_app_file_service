@@ -465,8 +465,8 @@ void MigrateManager::UpdateFileStat(std::string filePath, uint64_t fileSize)
     uint32_t dirDepth = 0;
     const char* pstr = filePath.c_str();
     char pre = '-';
-    uint32_t pathLen = filePath.size();
-    for (uint32_t i = 0; i < pathLen; i++) {
+    size_t pathLen = filePath.size();
+    for (size_t i = 0; i < pathLen; i++) {
         if (pstr[i] == '/' && pre != '/') {
             dirDepth++;
         }

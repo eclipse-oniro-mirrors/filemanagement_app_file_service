@@ -455,6 +455,10 @@ void MigrateManager::HandleCurBundleEndWork(std::string bundleName, const Backup
 
 ErrCode MigrateManager::HandleCurAppDone(ErrCode errCode, const std::string &bundleName, bool isIncBackup)
 {
+    if (servicePtr_ == nullptr || servicePtr_->session_ == nullptr) {
+        HILOGE("servicePtr or session is nullptr");
+        return BError(BError::Codes::SA_INVAL_ARG);
+    }
     servicePtr_->session_->StopFwkTimer(bundleName);
     servicePtr_->session_->StopExtTimer(bundleName);
     servicePtr_->SendEndAppGalleryNotify(bundleName);

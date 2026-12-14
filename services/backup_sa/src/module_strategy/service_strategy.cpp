@@ -137,8 +137,12 @@ void RestoreExtraPropertyStrategy::Execute(StrategyContext &context)
         serviceptr->BroadCastRestore(context.bundleNameIndexInfo, BConstants::BROADCAST_RESTORE_START);
     } else if (BJsonUtil::FindBundleInfoByName(*context.bundleNameDetailMap, context.bundleNameIndexInfo,
         BROADCAST_TYPE, broadCastInfo)) {
-        bool notifyRet = DelayedSingleton<NotifyWorkService>::GetInstance()->NotifyBundleDetail(
-            broadCastInfo, START_TYPE);
+        auto notifyService = DelayedSingleton<NotifyWorkService>::GetInstance();
+        if (notifyService == nullptr) {
+            HILOGE("NotifyWorkService get instance failed");
+            return;
+        }
+        bool notifyRet = notifyService->NotifyBundleDetail(broadCastInfo, START_TYPE);
         HILOGI("Publish event end, notify result is:%{public}d", notifyRet);
         ptr->SetBroadcastResult(context.bundleNameIndexInfo, notifyRet);
     }

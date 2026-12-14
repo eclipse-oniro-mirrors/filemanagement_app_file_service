@@ -810,7 +810,8 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_ReportAppFileReady_Test_0000, testin
         errno = ERR_NO_PERMISSION + 1;
         return -1;
     }));
-    EXPECT_CALL(*funcMock_, fdsan_exchange_owner_tag(_, _, _)).WillOnce(Return());
+    // 当open失败(fdval < 0)时，不应调用fdsan_exchange_owner_tag
+    EXPECT_CALL(*funcMock_, fdsan_exchange_owner_tag(_, _, _)).Times(0);
     EXPECT_CALL(*serviceMock_, AppFileReadyWithoutFd(_, _)).WillOnce(Return(-1));
     EXPECT_FALSE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo, fdNum)));
 

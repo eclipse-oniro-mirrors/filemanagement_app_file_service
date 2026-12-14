@@ -361,6 +361,10 @@ bool UnTarFile::ProcessTarBlock(char *buff, EParseType type, ParseTarPath *parse
     TarFileInfo tarFileInfo = {};
     tarFileInfo.fileSize = ParseOctalStr(buff + TSIZE_BASE, TSIZE_LEN);
     tarFileInfo.fileBlockCnt = (tarFileInfo.fileSize + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    if (tarFileInfo.fileBlockCnt > LLONG_MAX / BLOCK_SIZE) {
+        LOGE("File block count overflow, fileSize: %{public}llu", (unsigned long long)tarFileInfo.fileSize);
+        return false;
+    }
     tarFileInfo.pos = ftello(FilePtr);
     switch (tarHeader->typeflag) {
         case SPLIT_START_TYPE:

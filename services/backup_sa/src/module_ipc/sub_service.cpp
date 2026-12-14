@@ -2010,6 +2010,10 @@ ErrCode Service::GetMigrateUidGid(const std::string &destPath, const std::string
     uid_t &uid, gid_t &gid)
 {
     if (destPath.find(BConstants::MIGRATE_ANCO_DATA_PATH) != std::string::npos) {
+        if (!BDir::IsFilePathValid(destPath)) {
+            HILOGE("path is forbidden, path : %{public}s", GetAnonyPath(destPath).c_str());
+            return BError(BError::Codes::SA_INVAL_ARG);
+        }
         uid = BConstants::SYSTEM_UID_GID;
         gid = BConstants::SYSTEM_UID_GID;
     } else {
