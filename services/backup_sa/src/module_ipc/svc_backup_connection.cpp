@@ -130,11 +130,13 @@ ErrCode SvcBackupConnection::ConnectBackupExtAbility(AAFwk::Want &want, int32_t 
     connState_ = ConnState::CONNECTING;
     isCleanMode_ = isCleanMode;
     connectSpend_.Start();
+    aliveSpend_.Start();
     ErrCode ret = AAFwk::AbilityManagerClient::GetInstance()->ConnectAbility(want, this, userId, amsTimeout);
     if (ret != ERR_OK) {
         HILOGE("ConnectAbility failed, ret=%{public}d", ret);
         connState_ = ConnState::IDLE;
         connectSpend_.End();
+        aliveSpend_.End();
         return ret;
     }
     HILOGI("Called end, ret=%{public}d, userId=%{public}d.", ret, userId);
@@ -249,10 +251,13 @@ void SvcBackupConnection::GenErrorByStatus(int errCode, bool wasEverConnected, b
 {
     HILOGI("GenErrorByStatus");
     std::unique_lock<std::shared_mutex> lock(errMutex_);
+    // 存活时长在死亡结论生成时定格，供上层按“拉起后多久异常退出”做归因。
+    aliveSpend_.End();
     if (wasEverConnected) {
         string errMsg = "{\"connectSpend\": " + to_string(connectSpend_.GetSpan()) +
                         ", \"connectStartTime\":" + to_string(connectSpend_.startMilli_) +
-                        ",\"isCleanCalled\":" + to_string(isCleanMode) + "}";
+                        ",\"isCleanCalled\":" + to_string(isCleanMode) +
+                        ",\"aliveSpend\":" + to_string(aliveSpend_.GetSpan()) + "}";
         error_ = BError(errCode, BError::Codes::EXT_ABILITY_DIED, errMsg);
     } else {
         uint32_t failSpend = connectSpend_.GetSpan();

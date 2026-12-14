@@ -253,6 +253,7 @@ private:
     std::function<void(const std::string &)> onConnectedCb_;  ///< 一次性 on-connected 回调。
     std::string bundleNameIndexInfo_;                         ///< 包名（可带索引），用于日志和校验。
     Duration connectSpend_;                                   ///< 计时：从 Connect 开始到 Connect/Die。
+    Duration aliveSpend_;                                     ///< 计时：从 Connect 开始到死亡通知到达（存活时长）。
     std::shared_mutex errMutex_;                              ///< error_ 的读写锁。
     BError error_; ///< 最近一次错误，扩展死亡或连接失败时设置。
 };
