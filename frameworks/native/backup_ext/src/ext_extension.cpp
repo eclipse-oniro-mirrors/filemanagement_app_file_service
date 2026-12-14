@@ -717,7 +717,7 @@ ErrCode BackupExtExtension::ReportAppFileReady(const std::shared_ptr<IFileInfo>&
 ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, const string& filePath, bool needDelete)
 {
     int32_t errCode = ERR_OK;
-    std::string newPath = BExcepUltils::Canonicalize(filePath);
+    std::string newPath = StringUtils::NormalizeLexicalPath(filePath);
     int fdval = open(newPath.data(), O_RDONLY | O_UNCACHE);
     if (fdval < 0) {
         errCode = errno;
@@ -767,7 +767,7 @@ void BackupExtExtension::ProcessReadysInfo(std::vector<std::shared_ptr<IFileInfo
 {
     for (auto it = allFiles.begin(); it != allFiles.end();) {
         const string &filePath = (*it)->filePath_;
-        std::string newPath = BExcepUltils::Canonicalize(filePath);
+        std::string newPath = StringUtils::NormalizeLexicalPath(filePath);
         int fdval = open(newPath.data(), O_RDONLY | O_UNCACHE);
         if (fdval < 0) {
             int errCode = errno;
