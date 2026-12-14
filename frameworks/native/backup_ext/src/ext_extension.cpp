@@ -717,7 +717,7 @@ ErrCode BackupExtExtension::ReportAppFileReady(const std::shared_ptr<IFileInfo>&
 ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, const string& filePath, bool needDelete)
 {
     int32_t errCode = ERR_OK;
-    std::string newPath = BExcepUltils::Canonicalize(filePath);
+    std::string newPath = StringUtils::NormalizeLexicalPath(filePath);
     int fdval = OpenFileWithFDSan(newPath, O_RDONLY | O_UNCACHE);
     if (fdval < 0) {
         errCode = errno;
