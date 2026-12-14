@@ -1,0 +1,8 @@
+/build
+/cmake-build-*
+.cache
+/.vscode
+/.idea
+/tmp
+/data
+/third_party/sources/

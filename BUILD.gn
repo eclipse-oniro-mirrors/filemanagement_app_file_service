@@ -13,6 +13,10 @@
 
 import("//build/ohos.gni")
 
+group("tgt_ohdiff_example") {
+  deps = [ "tests/example/ohdiff:ohdiff_example" ]
+}
+
 group("tgt_backup_extension") {
   deps = [
     "frameworks/native/backup_ext:backup_extension_ability_native",
