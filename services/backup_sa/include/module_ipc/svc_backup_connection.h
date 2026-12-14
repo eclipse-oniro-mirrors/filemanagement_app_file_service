@@ -191,10 +191,12 @@ private:
      * @param[out] onDiedCb 接收快照后的回调。
      * @param errCode 框架提供的错误码（死亡监听路径为 0）。
      * @param removeDeathRecipient 是否在清空 backupProxy_ 前移除死亡监听。
+     * @param waitFwkRetMs 死亡监听等待框架回调的实测时长，主动断开路径为 0。
      */
     void SnapshotOnDiedCbLocked(std::function<void(const std::string &, bool)> &onDiedCb,
                                 int errCode,
-                                bool removeDeathRecipient);
+                                bool removeDeathRecipient,
+                                uint32_t waitFwkRetMs = 0);
 
     /**
      * @brief 锁外公共辅助：调用 on-died 回调（异常安全）。
@@ -216,8 +218,9 @@ private:
      * @param errCode 框架提供的错误码（死亡监听路径为 0）。
      * @param wasEverConnected 扩展是否曾连接成功。
      * @param isCleanMode 是否为清理数据的重连。
+     * @param waitFwkRetMs 死亡监听等待框架回调的实测时长。
      */
-    void GenErrorByStatus(int errCode, bool wasEverConnected, bool isCleanMode);
+    void GenErrorByStatus(int errCode, bool wasEverConnected, bool isCleanMode, uint32_t waitFwkRetMs = 0);
 
     /**
      * @brief 在锁内准备死亡监听：移除已有监听并创建新的 deathRecipient_。调用前须持有 mutex_。

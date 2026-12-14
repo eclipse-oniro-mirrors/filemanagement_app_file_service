@@ -103,14 +103,21 @@ void SvcBackupConnection::OnExtensionDied(const wptr<IRemoteObject> &remoteObjec
            bundleNameIndexInfo_.c_str(), WAIT_DEATH_TIME_MS);
     // 等待 OnAbilityDisconnectDone 到达，优先由其携带 resultCode 处理 onDiedCb_
     std::function<void(const std::string &, bool)> onDiedCb;
+    uint32_t waitFwkRetMs = 0;
     {
         std::unique_lock<std::mutex> lock(mutex_);
-        disconnectCond_.wait_for(lock, std::chrono::milliseconds(WAIT_DEATH_TIME_MS), [this]() { return !onDiedCb_; });
+        auto waitStart = std::chrono::steady_clock::now();
+        disconnectCond_.wait_for(lock, std::chrono::milliseconds(WAIT_DEATH_TIME_MS),
+                                 [this]() { return !onDiedCb_; });
+        auto now = std::chrono::steady_clock::now();
+        auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(now - waitStart).count();
+        waitFwkRetMs = waited > 0 ? static_cast<uint32_t>(waited) : 0;
         if (!onDiedCb_) {
-            HILOGI("OnAbilityDisconnectDone already handled, skip, name:%{public}s", bundleNameIndexInfo_.c_str());
+            HILOGI("OnAbilityDisconnectDone already handled, skip, name:%{public}s, waitFwkRetMs:%{public}u",
+                   bundleNameIndexInfo_.c_str(), waitFwkRetMs);
             return;
         }
-        SnapshotOnDiedCbLocked(onDiedCb, 0, false);
+        SnapshotOnDiedCbLocked(onDiedCb, 0, false, waitFwkRetMs);
     }
     InvokeOnDiedCb(onDiedCb);
     connCond_.notify_all();
@@ -213,7 +220,8 @@ void SvcBackupConnection::SetOnDiedCb(function<void(const std::string &, bool)> 
 
 void SvcBackupConnection::SnapshotOnDiedCbLocked(std::function<void(const std::string &, bool)> &onDiedCb,
                                                  int errCode,
-                                                 bool removeDeathRecipient)
+                                                 bool removeDeathRecipient,
+                                                 uint32_t waitFwkRetMs)
 {
     bool wasEverConnected = (connState_ == ConnState::CONNECTED);
     connState_ = wasEverConnected ? ConnState::DISCONNECTED : ConnState::FAILED;
@@ -229,7 +237,7 @@ void SvcBackupConnection::SnapshotOnDiedCbLocked(std::function<void(const std::s
     // 仅当存在死亡回调时才生成错误码：主动断开（DisconnectBackupExtAbility 已清空 onDiedCb_）
     // 或已被对端处理过的不应覆盖 error_。
     if (onDiedCb) {
-        GenErrorByStatus(errCode, wasEverConnected, isCleanMode_);
+        GenErrorByStatus(errCode, wasEverConnected, isCleanMode_, waitFwkRetMs);
     }
 }
 
@@ -247,22 +255,25 @@ void SvcBackupConnection::InvokeOnDiedCb(std::function<void(const std::string &,
     }
 }
 
-void SvcBackupConnection::GenErrorByStatus(int errCode, bool wasEverConnected, bool isCleanMode)
+void SvcBackupConnection::GenErrorByStatus(int errCode, bool wasEverConnected, bool isCleanMode,
+                                           uint32_t waitFwkRetMs)
 {
     HILOGI("GenErrorByStatus");
     std::unique_lock<std::shared_mutex> lock(errMutex_);
-    // 存活时长在死亡结论生成时定格，供上层按“拉起后多久异常退出”做归因。
     aliveSpend_.End();
+    // binderResultCode 为 0 表示死亡监听先于框架回调到达，非 0 为框架回报的断开原因；
+    // 两类死亡分支共用同一组字段，避免上层维护两套解析。
+    string common = ",\"isCleanCalled\":" + to_string(isCleanMode) +
+                    ",\"binderResultCode\":" + to_string(errCode) +
+                    ",\"waitFwkRetMs\":" + to_string(waitFwkRetMs) +
+                    ",\"aliveSpend\":" + to_string(aliveSpend_.GetSpan());
     if (wasEverConnected) {
-        string errMsg = "{\"connectSpend\": " + to_string(connectSpend_.GetSpan()) +
-                        ", \"connectStartTime\":" + to_string(connectSpend_.startMilli_) +
-                        ",\"isCleanCalled\":" + to_string(isCleanMode) +
-                        ",\"aliveSpend\":" + to_string(aliveSpend_.GetSpan()) + "}";
+        string errMsg = "{\"connectSpend\":" + to_string(connectSpend_.GetSpan()) +
+                        ",\"connectStartTime\":" + to_string(connectSpend_.startMilli_) + common + "}";
         error_ = BError(errCode, BError::Codes::EXT_ABILITY_DIED, errMsg);
     } else {
         uint32_t failSpend = connectSpend_.GetSpan();
-        string errMsg =
-            "{\"failSpend\": " + to_string(failSpend) + ",\"isCleanCalled\":" + to_string(isCleanMode) + "}";
+        string errMsg = "{\"failSpend\":" + to_string(failSpend) + common + "}";
         if (failSpend >= TimeUtils::GetAmsTimeout() * SECOND_TO_MS) {
             error_ = BError(errCode, BError::Codes::SA_BOOT_EXT_TIMEOUT, errMsg);
         } else {
