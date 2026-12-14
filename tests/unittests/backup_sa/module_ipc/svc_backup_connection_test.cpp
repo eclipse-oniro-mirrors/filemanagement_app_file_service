@@ -140,6 +140,54 @@ HWTEST_F(SvcBackupConnectionTest, SUB_BackupConnection_GenErrorByStatus_0100, te
 }
 
 /**
+ * @tc.number: SUB_BackupConnection_GenErrorByStatus_0200
+ * @tc.name: SUB_BackupConnection_GenErrorByStatus_0200
+ * @tc.desc: 测试死亡结论中的维测字段：binderResultCode、aliveSpend、waitFwkRetMs，且两个分支字段一致
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(SvcBackupConnectionTest, SUB_BackupConnection_GenErrorByStatus_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcBackupConnectionTest-begin SUB_BackupConnection_GenErrorByStatus_0200";
+    try {
+        // 连接成功后退出的分支：框架回传 resultCode，且存活时长、等待时长都要落到 extraInfo
+        sptr<SvcBackupConnection> con = sptr(new SvcBackupConnection(CallDied, CallDone, "com.example.app"));
+        con->connectSpend_.startMilli_ = 1;
+        con->connectSpend_.End();
+        con->aliveSpend_.startMilli_ = 1;
+        con->GenErrorByStatus(-1, true, false, 12);
+        std::string extra = con->error_.GetExtraInfo();
+        EXPECT_NE(extra.find("\"binderResultCode\":-1"), std::string::npos);
+        EXPECT_NE(extra.find("\"waitFwkRetMs\":12"), std::string::npos);
+        EXPECT_NE(extra.find("\"aliveSpend\":"), std::string::npos);
+        EXPECT_NE(extra.find("\"connectSpend\":"), std::string::npos);
+
+        // resultCode 为 0：死亡监听先于框架回调到达，仍需保留该字段以区分两种来源
+        con->GenErrorByStatus(0, true, false, 0);
+        extra = con->error_.GetExtraInfo();
+        EXPECT_NE(extra.find("\"binderResultCode\":0"), std::string::npos);
+
+        // 连接期失败的分支：字段集必须与连接成功分支一致，避免上层维护两套解析
+        sptr<SvcBackupConnection> neverCon = sptr(
+            new SvcBackupConnection(CallDied, CallDone, "com.example.app2"));
+        neverCon->connectSpend_.Start();
+        neverCon->connectSpend_.End();
+        neverCon->GenErrorByStatus(-2, false, true, 7);
+        extra = neverCon->error_.GetExtraInfo();
+        EXPECT_NE(extra.find("\"failSpend\":"), std::string::npos);
+        EXPECT_NE(extra.find("\"binderResultCode\":-2"), std::string::npos);
+        EXPECT_NE(extra.find("\"waitFwkRetMs\":7"), std::string::npos);
+        EXPECT_NE(extra.find("\"aliveSpend\":"), std::string::npos);
+        EXPECT_NE(extra.find("\"isCleanCalled\":1"), std::string::npos);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcBackupConnectionTest-an exception occurred by GenErrorByStatus extras.";
+    }
+    GTEST_LOG_(INFO) << "SvcBackupConnectionTest-end SUB_BackupConnection_GenErrorByStatus_0200";
+}
+
+/**
  * @tc.number: SUB_BackupConnection_OnAbilityDisconnectDone_0100
  * @tc.name: SUB_BackupConnection_OnAbilityDisconnectDone_0100
  * @tc.desc: 测试 OnAbilityDisconnectDone 链接回调接口调用成功
