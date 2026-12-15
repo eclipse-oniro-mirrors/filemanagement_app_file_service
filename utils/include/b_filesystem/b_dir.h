@@ -48,6 +48,8 @@ struct AdvancedScanOption {
     bool enableBatch = false;
     std::string restoreTempPath;
     std::shared_ptr<ScanResultManager> resultManager;
+    // 阶段2需跳过的目录子树（预扫描成功的根及其后代），避免重复扫描
+    std::vector<std::string> skipDirs;
 
     AdvancedScanOption() : enableBatch(false), resultManager(nullptr) {}
     AdvancedScanOption(
@@ -162,6 +164,23 @@ public:
      * @return 是否是异常无效路径
      */
     static bool IsFilePathValid(const std::string &filePath);
+
+    /**
+     * @brief 取路径中第一个通配符（*）之前的目录，用于目录交集比较
+     *
+     * @param dir 配置目录（可能含 * 通配符）
+     * @return 通配符之前的目录；无通配符时返回原路径
+     */
+    static std::string GetPatternRoot(const std::string &dir);
+
+    /**
+     * @brief 判断两个配置目录是否存在交集（相等或包含关系）
+     *
+     * @param dir 目录一
+     * @param otherDir 目录二
+     * @return 是否存在交集
+     */
+    static bool IsDirOverlapped(const std::string &dir, const std::string &otherDir);
 
     /**
      * @brief 判断目录列表是否包含路径

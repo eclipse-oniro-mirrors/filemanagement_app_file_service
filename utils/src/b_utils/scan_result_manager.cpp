@@ -19,6 +19,7 @@
 #include "b_utils/storage_manager_helper.h"
 #include "b_filesystem/b_dir.h"
 #include "b_anony/b_anony.h"
+#include <chrono>
 #include <filemgmt_libhilog.h>
 #include <directory_ex.h>
 
@@ -129,6 +130,8 @@ void ScanResultManager::AddTarFile(const std::string& filename, const std::strin
                GetAnonyString(filePath).c_str());
         return;
     }
+    // 锁外计算 tar 上限（首次可能触发存储查询），避免持队列锁做耗时操作阻塞扫描/消费线程
+    uint64_t maxTarSize = GetMaxTarSize();
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     if (sta.st_size < 0) {
         HILOGE("st_size is negative, fileName:%{public}s!", filename.c_str());
@@ -136,7 +139,7 @@ void ScanResultManager::AddTarFile(const std::string& filename, const std::strin
     }
     pendingFileQueue_.push(std::make_shared<FileInfo>(filename, filePath, sta, false));
     currentTarSize_.fetch_add(sta.st_size);
-    if (currentTarSize_.load() > GetMaxTarSize()) {
+    if (currentTarSize_.load() > maxTarSize) {
         HILOGW("meet max tar size, stop scan. tarSize=%{public}uM",
             static_cast<uint32_t>(currentTarSize_.load() / MEGA_BYTE));
         stopPacket_.store(true);
@@ -175,6 +178,8 @@ void ScanResultManager::AddAncoBigFile(
 
 void ScanResultManager::AddAncoTarFile(const std::string &filename, const std::string &filePath, const struct stat &sta)
 {
+    // 锁外计算 tar 上限（首次可能触发存储查询），避免持队列锁做耗时操作阻塞扫描/消费线程
+    uint64_t maxTarSize = GetMaxTarSize();
     if (!BDir::IsFilePathValid(filePath)) {
         HILOGE("Invalid path contains path traversal characters: filePath=%{public}s",
                GetAnonyString(filePath).c_str());
@@ -187,7 +192,7 @@ void ScanResultManager::AddAncoTarFile(const std::string &filename, const std::s
     }
     pendingFileQueue_.push(std::make_shared<AncoFileInfo>(filename, filePath, sta, false));
     currentTarSize_.fetch_add(sta.st_size);
-    if (currentTarSize_.load() > GetMaxTarSize()) {
+    if (currentTarSize_.load() > maxTarSize) {
         HILOGW("meet max tar size, stop scan. tarSize=%{public}uM",
             static_cast<uint32_t>(currentTarSize_.load() / MEGA_BYTE));
         stopPacket_.store(true);
@@ -197,22 +202,29 @@ void ScanResultManager::AddAncoTarFile(const std::string &filename, const std::s
 
 std::shared_ptr<IFileInfo> ScanResultManager::GetFileInfo()
 {
-    std::lock_guard<std::mutex> lock(pendingFileMutex_);
-    if (!pendingFileQueue_.empty()) {
-        std::shared_ptr<IFileInfo> fileInfo = pendingFileQueue_.front();
+    // 锁外计算 tar 上限（首次可能触发存储查询），避免持队列锁做耗时操作阻塞扫描/上报线程
+    uint64_t maxTarSize = GetMaxTarSize();
+    std::shared_ptr<IFileInfo> fileInfo;
+    bool needStartPacket = false;
+    {
+        std::lock_guard<std::mutex> lock(pendingFileMutex_);
+        if (pendingFileQueue_.empty()) {
+            return nullptr;
+        }
+        fileInfo = pendingFileQueue_.front();
         pendingFileQueue_.pop();
         if (fileInfo != nullptr && !fileInfo->isBigFile_) {
             if (fileInfo->sta_.st_size > 0) {
-                uint64_t fileSize = static_cast<uint64_t>(fileInfo->sta_.st_size);
-                currentTarSize_.fetch_sub(fileSize);
+                currentTarSize_.fetch_sub(static_cast<uint64_t>(fileInfo->sta_.st_size));
             }
-            if (currentTarSize_.load() < GetMaxTarSize()) {
-                StartPacket();
-            }
+            needStartPacket = currentTarSize_.load() < maxTarSize;
         }
-        return fileInfo;
     }
-    return nullptr;
+    // StartPacket 持 mutexPacket_ 通知，必须放在队列锁外，避免 pendingFileMutex_ → mutexPacket_ 反向嵌套
+    if (needStartPacket) {
+        StartPacket();
+    }
+    return fileInfo;
 }
 
 bool ScanResultManager::HasFileReady()
@@ -242,6 +254,7 @@ void ScanResultManager::AddAllFile(std::shared_ptr<IFileInfo> &fileInfo)
 
 std::vector<std::shared_ptr<IFileInfo>> ScanResultManager::GetAllFiles()
 {
+    std::lock_guard<std::mutex> lock(allFileMutex_);
     if (!allFiles_.empty()) {
         auto allInfo = move(allFiles_);
         allFiles_ = {};
@@ -277,13 +290,75 @@ void ScanResultManager::SetCompletedFlag(bool isCompleted)
 
 void ScanResultManager::SetCallerBundleName(const std::string& callerBundleName)
 {
+    std::lock_guard<std::mutex> lock(pendingFileMutex_);
     callerBundleName_ = callerBundleName;
+}
+
+void ScanResultManager::ResetQueueState()
+{
+    {
+        std::lock_guard<std::mutex> lock(pendingFileMutex_);
+        std::queue<std::shared_ptr<IFileInfo>> empty;
+        pendingFileQueue_.swap(empty);
+        hashNameSet_.clear();
+        currentTarSize_.store(0);
+        stopPacket_.store(false);
+    }
+    {
+        std::lock_guard<std::mutex> lock(smallFileMutex_);
+        smallFiles_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(allFileMutex_);
+        allFiles_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutexLock_);
+        isProcessCompleted_.store(false);
+        isAborted_.store(false);
+        waitFilesReady_.notify_all();
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutexPacket_);
+        waitPacketFlag_.notify_all();
+    }
+    isFirstAddTarFile_.store(true);
+    maxTarSize_.store(0);
+    HILOGI("scan result queue reset");
 }
 
 void ScanResultManager::WaitForFiles()
 {
     std::unique_lock<std::mutex> lock(mutexLock_);
-    waitFilesReady_.wait(lock, [this] {return HasFileReady() || IsProcessCompleted(); });
+    waitFilesReady_.wait(lock, [this] { return HasFileReady() || IsProcessCompleted(); });
+}
+
+void ScanResultManager::WaitForFiles(const std::function<bool()> &stop)
+{
+    std::unique_lock<std::mutex> lock(mutexLock_);
+    // 通知方可能未持 mutexLock_，使用超时等待周期性重检，避免丢失唤醒后永久阻塞
+    while (!HasFileReady() && !IsProcessCompleted() && !(stop && stop())) {
+        waitFilesReady_.wait_for(lock, std::chrono::milliseconds(BConstants::PRE_SCAN_FILES_WAIT_INTERVAL_MS));
+    }
+}
+
+void ScanResultManager::WakeWaiters()
+{
+    std::lock_guard<std::mutex> lock(mutexLock_);
+    waitFilesReady_.notify_all();
+}
+
+void ScanResultManager::SetAborted(bool isAborted)
+{
+    isAborted_.store(isAborted);
+    {
+        std::lock_guard<std::mutex> lock(mutexPacket_);
+        waitPacketFlag_.notify_all();
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutexLock_);
+        waitFilesReady_.notify_all();
+    }
 }
 
 void ScanResultManager::WaitForCompleted()
@@ -294,6 +369,8 @@ void ScanResultManager::WaitForCompleted()
 
 void ScanResultManager::StartPacket()
 {
+    // 持 mutexPacket_ 通知，与 WaitForPacketFlag 的谓词检查互斥，避免丢失唤醒后永久阻塞
+    std::lock_guard<std::mutex> lock(mutexPacket_);
     stopPacket_.store(false);
     waitPacketFlag_.notify_all();
 }
@@ -301,7 +378,9 @@ void ScanResultManager::StartPacket()
 void ScanResultManager::WaitForPacketFlag()
 {
     std::unique_lock<std::mutex> lock(mutexPacket_);
-    waitPacketFlag_.wait(lock, [this] {return !HasFileReady() || !stopPacket_.load(); });
+    waitPacketFlag_.wait(lock, [this] {
+        return !HasFileReady() || !stopPacket_.load() || isAborted_.load();
+    });
 }
 
 } // namespace OHOS::FileManagement::Backup

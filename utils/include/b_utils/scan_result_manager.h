@@ -17,6 +17,7 @@
 #define OHOS_FILEMGMT_BACKUP_SCAN_RESULT_MANAGER_H
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -132,7 +133,16 @@ public:
 
     void SetCallerBundleName(const std::string& callerBundleName);
 
+    /** @brief 清理上一会话遗留的扫描队列，在新会话开始前调用。 */
+    void ResetQueueState();
+
     void WaitForFiles();
+    /** @brief 等待文件或完成，stop 返回 true 时提前返回。 */
+    void WaitForFiles(const std::function<bool()> &stop);
+    /** @brief 唤醒等待中的扫描/上报线程，用于预扫描结束通知。 */
+    void WakeWaiters();
+    /** @brief 标记/清除会话中止状态，唤醒被 packet 条件阻塞的扫描线程。 */
+    void SetAborted(bool isAborted);
     void WaitForCompleted();
 
     void StartPacket();
@@ -158,6 +168,7 @@ public:
     std::condition_variable waitPacketFlag_;
     std::mutex allFileMutex_;
     std::string callerBundleName_;
+    std::atomic<bool> isAborted_ = false;
 };
 } // namespace OHOS::FileManagement::Backup
 #endif // OHOS_FILEMGMT_BACKUP_SCAN_RESULT_MANAGER_H

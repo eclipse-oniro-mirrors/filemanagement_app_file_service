@@ -1,4 +1,4 @@
-# Copyright (c) 2024 Huawei Device Co., Ltd.
+# Copyright (c) 2024-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -36,6 +36,8 @@ ohos_fuzztest("BackupExtFuzzTest") {
     "-fno-omit-frame-pointer",
   ]
   sources = [
+    "${path_backup}/frameworks/native/backup_ext/src/backup_helper.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/backup_path_utils.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/clone_file_info_backup_rdbstore.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/ext_backup.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/ext_backup_ani.cpp",
@@ -46,19 +48,19 @@ ohos_fuzztest("BackupExtFuzzTest") {
     "${path_backup}/frameworks/native/backup_ext/src/ext_backup_loader.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/ext_extension.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/installd_un_tar_file.cpp",
+    "${path_backup}/frameworks/native/backup_ext/src/pre_backup_scan.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/restore_integrity_check_parallel.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/sub_ext_extension.cpp",
-    "${path_backup}/frameworks/native/backup_ext/src/backup_helper.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/tar_file.cpp",
     "${path_backup}/frameworks/native/backup_ext/src/untar_file.cpp",
     "backupext_fuzzer.cpp",
   ]
 
   deps = [
-    "${path_backup}/interfaces/inner_api/native/backup_kit_inner:backup_kit_inner",
+    "${path_backup}/frameworks/native/backup_ext:backup_extension_ability_native",
+    "${path_backup}/interfaces/inner_api/native/backup_kit_inner",
     "${path_backup}/interfaces/innerkits/native:sandbox_helper_native",
     "${path_backup}/utils:backup_utils",
-    "${path_backup}/frameworks/native/backup_ext:backup_extension_ability_native",
   ]
 
   external_deps = [
@@ -73,17 +75,17 @@ ohos_fuzztest("BackupExtFuzzTest") {
     "ability_runtime:runtime",
     "access_token:libaccesstoken_sdk",
     "bundle_framework:appexecfwk_core",
-    "c_utils:utils",
     "cJSON:cjson",
+    "c_utils:utils",
     "hilog:libhilog",
     "hitrace:hitrace_meter",
     "ipc:ipc_core",
     "ipc:ipc_napi",
     "jsoncpp:jsoncpp",
     "napi:ace_napi",
-    "runtime_core:ani",
     "relational_store:native_rdb",
     "relational_store:rdb_data_share_adapter",
+    "runtime_core:ani",
   ]
 
   defines = [

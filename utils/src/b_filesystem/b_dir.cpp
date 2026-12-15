@@ -141,6 +141,14 @@ static bool IsEmptyDirectory(const string &path)
     return isEmpty;
 }
 
+// 判断 path 是否落在需要跳过的目录子树内（预扫描已覆盖）
+static bool IsPathUnderSkippedDir(const std::string &path, const AdvancedScanOption &option)
+{
+    return std::any_of(option.skipDirs.begin(), option.skipDirs.end(), [&path](const std::string &skipDir) {
+        return !skipDir.empty() && StringUtils::IsSubdirectory(skipDir, path);
+    });
+}
+
 static void ProcessFile(const ProcessInfo &info, int64_t &bigFileSize, int64_t &smallFileSize,
     const std::vector<std::string> &excludes, const AdvancedScanOption &option = {})
 {
@@ -189,6 +197,10 @@ static tuple<ErrCode, int64_t, int64_t> ProcessSingleFile(const vector<string> &
     if (backupPath == "/") {
         return {ERR_OK, 0, 0};
     }
+    // include 直接是文件时需判断是否落在预扫描已覆盖的目录内；目录遍历场景由 ScanDir 出栈时统一判断
+    if (IsPathUnderSkippedDir(backupPath, option)) {
+        return {ERR_OK, 0, 0};
+    }
     int64_t bigFileSize = 0;
     int64_t smallFileSize = 0;
     ProcessFile({backupPath, restorePath, sizeBoundary}, bigFileSize, smallFileSize, excludes, option);
@@ -210,6 +222,9 @@ tuple<ErrCode, int64_t, int64_t> DirScanner::ScanDir(const string &backupPath, c
     while (!dirStack.empty()) {
         auto currentPath = dirStack.top();
         dirStack.pop();
+        if (IsPathUnderSkippedDir(currentPath, scanOption_)) {
+            continue;
+        }
         if (BDir::IsDirsMatch(excludes, currentPath)) {
             continue;
         }
@@ -257,6 +272,9 @@ tuple<ErrCode, int64_t, int64_t> CompatibleDirScanner::ScanDir(const string &pat
     while (!dirStack.empty()) {
         auto [currentPath, currentRestorePath] = dirStack.top();
         dirStack.pop();
+        if (IsPathUnderSkippedDir(currentPath, scanOption_)) {
+            continue;
+        }
         if (BDir::IsDirsMatch(excludes, currentPath)) {
             continue;
         }
@@ -800,6 +818,26 @@ vector<string> BDir::GetDirs(const vector<string_view> &paths)
 bool BDir::IsFilePathValid(const std::string &filePath)
 {
     return AppFileService::SandboxHelper::IsValidPath(filePath);
+}
+
+std::string BDir::GetPatternRoot(const std::string &dir)
+{
+    auto pos = dir.find(BConstants::DIR_WILDCARD);
+    if (pos == std::string::npos) {
+        return dir;
+    }
+    auto slash = dir.rfind('/', pos);
+    return slash == std::string::npos ? "" : dir.substr(0, slash);
+}
+
+bool BDir::IsDirOverlapped(const std::string &dir, const std::string &otherDir)
+{
+    const std::string dirRoot = GetPatternRoot(dir);
+    const std::string otherRoot = GetPatternRoot(otherDir);
+    if (dirRoot.empty() || otherRoot.empty()) {
+        return false;
+    }
+    return StringUtils::IsSubdirectory(dirRoot, otherRoot) || StringUtils::IsSubdirectory(otherRoot, dirRoot);
 }
 
 bool BDir::IsDirsMatch(const vector<string> &excludePaths, const string &path)
