@@ -19,6 +19,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <fcntl.h>
 #include <functional>
 #include <memory>
 #include <shared_mutex>
@@ -526,8 +527,8 @@ private:
     ErrCode ReportBatchFiles(std::vector<std::shared_ptr<IFileInfo>> &tmpFiles,
         std::vector<std::shared_ptr<IFileInfo>> &allFiles);
 
-    // Helper function to open a file with O_RDONLY and set fdsan ownership tag
-    int OpenFileWithFDSan(const std::string &path);
+    // Helper function to open a file and set fdsan ownership tag
+    int OpenFileWithFDSan(const std::string &path, int flags = O_RDONLY);
     // Helper function to close a file with fdsan ownership tag
     void CloseFileWithFDSan(int fd);
 
