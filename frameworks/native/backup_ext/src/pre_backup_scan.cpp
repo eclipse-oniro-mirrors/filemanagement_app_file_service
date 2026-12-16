@@ -440,18 +440,14 @@ void BackupExtExtension::RunPreScanReportTask()
     if (state == nullptr) {
         return;
     }
-    auto isPreScanDone = [state]() { return state->IsDone(); };
-    auto shouldStop = [this, isPreScanDone]() { return preScanReportStop_.load() || isPreScanDone(); };
+    // 消费者不随预扫描结束退出：预扫描结束到阶段2上报开始之间继续上报，直到阶段2主动通知停止
+    auto shouldStop = [this]() { return preScanReportStop_.load(); };
     bool supportWithoutTar = GetSupportWithoutTar();
     HILOGI("prescan report begin, withoutTar:%{public}d", supportWithoutTar);
     std::vector<std::shared_ptr<IFileInfo>> tmpFiles;
     int fdNum = 0;
     auto startTime = std::chrono::system_clock::now();
     while (!preScanReportStop_.load()) {
-        if (isPreScanDone()) {
-            // 预扫描结束：剩余文件交由原有上报线程处理，避免误消费阶段2入队文件
-            break;
-        }
         if (!ScanFileSingleton::GetInstance().HasFileReady()) {
             ScanFileSingleton::GetInstance().WaitForFiles(shouldStop);
             continue;
@@ -483,6 +479,18 @@ void BackupExtExtension::RunPreScanReportTask()
     }
     HILOGI("prescan report end, reported:%{public}zu, err:%{public}d, stop:%{public}d", reportedCount,
            preScanReportError_.load(), preScanReportStop_.load());
+}
+
+void BackupExtExtension::StopPreScanReport()
+{
+    preScanReportStop_.store(true);
+    {
+        // 与 WaitToSendFd 的谓词检查使用同一把锁，避免通知丢失导致消费者卡在限速等待
+        std::lock_guard<std::mutex> lock(startSendMutex_);
+        sendRateAbort_.store(true);
+    }
+    startSendFdRateCon_.notify_all();
+    ScanFileSingleton::GetInstance().WakeWaiters();
 }
 
 void BackupExtExtension::ReportPreScanFile(const std::shared_ptr<IFileInfo> &fileInfo, int &fdNum)

@@ -1836,6 +1836,8 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Thread_0100, testing::ext::T
     extExtension_->TryStartPreScan();
     auto result = extExtension_->WaitForPreScanDone();
     EXPECT_FALSE(result.scanRoots.empty());
+    // 消费者不再随预扫描结束退出，模拟 AsyncDoBackup 停止消费者后再排空线程池
+    extExtension_->StopPreScanReport();
     EXPECT_TRUE(DrainPool(extExtension_->doBackupPool_));
     extExtension_->SetCallerBundleName(BUNDLE_NAME);
     extExtension_->SetSupportWithoutTar(false);
@@ -1851,7 +1853,10 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_0100, testing::ext::Te
     auto state = make_shared<PreScanState>();
     state->Finish(PreScanResult {});
     extExtension_->preScanState_ = state;
+    // 停止由阶段2主动通知：通知后消费者立即退出
+    extExtension_->preScanReportStop_.store(true);
     extExtension_->RunPreScanReportTask();
+    extExtension_->preScanReportStop_.store(false);
     EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
 
     std::vector<std::shared_ptr<IFileInfo>> emptyFiles;
@@ -2026,12 +2031,14 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Task_0100, testing::ex
 {
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_Task_0100";
     struct stat sta = {};
-    // 预扫描已完成：消费者立即退出，队列残留交由原上报线程处理
+    // 收到阶段2停止通知：消费者立即退出，队列残留交由原上报线程处理
     auto doneState = make_shared<PreScanState>();
     doneState->Finish(PreScanResult {});
     extExtension_->preScanState_ = doneState;
     ScanFileSingleton::GetInstance().pendingFileQueue_.push(make_shared<FileInfo>("f", "/tmp/f", sta, true));
+    extExtension_->preScanReportStop_.store(true);
     extExtension_->RunPreScanReportTask();
+    extExtension_->preScanReportStop_.store(false);
     EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
     ScanFileSingleton::GetInstance().ResetQueueState();
 
@@ -2118,14 +2125,20 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Wait_0100, testing::ex
     std::thread reportThread([this]() { extExtension_->RunPreScanReportTask(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     state->Finish(PreScanResult {});
+    // 消费者不再随预扫描结束退出，需要阶段2停止通知
+    extExtension_->preScanReportStop_.store(true);
     ScanFileSingleton::GetInstance().WakeWaiters();
     reportThread.join();
+    extExtension_->preScanReportStop_.store(false);
     EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
 
     ScanFileSingleton::GetInstance().pendingFileQueue_.push(nullptr);
     state->Finish(PreScanResult {});
+    extExtension_->preScanReportStop_.store(true);
     extExtension_->RunPreScanReportTask();
+    extExtension_->preScanReportStop_.store(false);
     EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+    ScanFileSingleton::GetInstance().ResetQueueState();
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Wait_0100";
 }
 
@@ -2191,6 +2204,8 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Async_0100, testing::e
     }
     EXPECT_TRUE(reported);
     state->Finish(PreScanResult {});
+    // 消费者不再随预扫描结束退出，模拟 AsyncDoBackup 停止消费者后再排空线程池
+    extExtension_->StopPreScanReport();
     EXPECT_TRUE(DrainPool(extExtension_->doBackupPool_));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Async_0100";
 }
@@ -2306,6 +2321,8 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_MediaLibrary_0100, testing::
     extExtension_->TryStartPreScan();
     auto result = extExtension_->WaitForPreScanDone();
     EXPECT_FALSE(result.scanRoots.empty());
+    // 消费者不再随预扫描结束退出，模拟 AsyncDoBackup 停止消费者后再排空线程池
+    extExtension_->StopPreScanReport();
     EXPECT_TRUE(DrainPool(extExtension_->doBackupPool_));
     extExtension_->bundleName_ = savedBundle;
     extExtension_->SetCallerBundleName(BUNDLE_NAME);

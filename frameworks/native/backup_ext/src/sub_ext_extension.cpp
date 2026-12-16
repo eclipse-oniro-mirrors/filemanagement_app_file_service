@@ -1826,12 +1826,17 @@ void BackupExtExtension::ScanAllDirsTask(const string &config, const PreScanResu
 
 void BackupExtExtension::AsyncDoBackup()
 {
+    // 预扫描结束到阶段2上报开始之间由预上报消费者继续上报；DoBackupTask 开始前通知其退出，
+    // 消费者退出后由同池排队的 DoBackupTask 接管队列，避免上报空窗
+    StopPreScanReport();
     auto dobackupTask = [obj {wptr<BackupExtExtension>(this)}]() {
         auto ptr = obj.promote();
         if (ptr == nullptr) {
             HILOGE("AsyncDoBackup: Ext extension handle have been released");
             return;
         }
+        // 预上报消费者已退出（同池串行），恢复阶段2上报的限速
+        ptr->sendRateAbort_.store(false);
         try {
             ptr->DoBackupTask();
             ptr->DoClear();

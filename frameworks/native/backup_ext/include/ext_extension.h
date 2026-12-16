@@ -255,6 +255,7 @@ private:
     // ---- 预扫描提前上报：专用消费者只上报，AppDone/DoClear 仍由原上报线程负责 ----
     void SchedulePreScanReport();
     void RunPreScanReportTask();
+    void StopPreScanReport();  // 阶段2上报任务开始前通知预上报消费者退出
     void ReportPreScanFile(const std::shared_ptr<IFileInfo> &fileInfo, int &fdNum);
     void ReportPreScanBatch(std::vector<std::shared_ptr<IFileInfo>> &batchFiles);
     int AppendPreScanReportedFiles(std::vector<std::shared_ptr<IFileInfo>> &allFiles, bool supportWithoutTar);
