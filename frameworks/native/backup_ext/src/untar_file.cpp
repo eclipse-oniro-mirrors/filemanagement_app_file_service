@@ -771,6 +771,10 @@ std::tuple<int, std::string> UntarFile::ParsePaxBlock(FileStatInfo &info)
 {
     int err = DEFAULT_ERR;
     char block[BLOCK_SIZE] = {0};
+    if (tarFilePtr_ == nullptr) {
+        HILOGE("tarFilePtr_ is null");
+        return {DEFAULT_ERR, ""};
+    }
     auto readCnt = fread(block, 1, BLOCK_SIZE, tarFilePtr_);
     if (readCnt < BLOCK_SIZE) {
         HILOGE("Parsing tar file completed, read data count is less then block size.");

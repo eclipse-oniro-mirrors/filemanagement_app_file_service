@@ -718,7 +718,7 @@ ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, con
 {
     int32_t errCode = ERR_OK;
     std::string newPath = StringUtils::NormalizeLexicalPath(filePath);
-    int fdval = open(newPath.data(), O_RDONLY | O_UNCACHE);
+    int fdval = OpenFileWithFDSan(newPath, O_RDONLY | O_UNCACHE);
     if (fdval < 0) {
         errCode = errno;
         HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(), errCode);
@@ -727,7 +727,6 @@ ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, con
             return errCode;
         }
     }
-    fdsan_exchange_owner_tag(fdval, 0, BConstants::FDSAN_EXT_TAG);
     auto proxy = ServiceClient::GetInstance();
     if (proxy == nullptr) {
         HILOGE("ServiceClient is null");
@@ -1209,7 +1208,9 @@ ErrCode BackupExtExtension::ProcessTarFile(const std::string& item, const std::v
             return EPERM;
         }
         radarRestoreInfo_.tarFileNum++;
-        radarRestoreInfo_.tarFileSize += static_cast<uint64_t>(tarFileSize);
+        if (tarFileSize > 0) {
+            radarRestoreInfo_.tarFileSize += static_cast<uint64_t>(tarFileSize);
+        }
         // REM: 给定version
         // REM: 解压启动Extension时即挂载好的备份目录中的数据
         string path = GetRestoreTempPath(bundleName_, item);
@@ -1790,12 +1791,15 @@ void BackupExtExtension::AsyncTaskRestore(std::set<std::string> fileSet,
             }
         } catch (const BError &e) {
             ptr->AppDone(e.GetCode());
+            ptr->DoClear();
         } catch (const exception &e) {
             HILOGE("Catched an unexpected low-level exception %{public}s", e.what());
             ptr->AppDone(BError(BError::Codes::EXT_INVAL_ARG).GetCode());
+            ptr->DoClear();
         } catch (...) {
             HILOGE("Failed to restore the ext bundle");
             ptr->AppDone(BError(BError::Codes::EXT_INVAL_ARG).GetCode());
+            ptr->DoClear();
         }
     };
     // REM: 这里异步化了，需要做并发控制
@@ -2453,9 +2457,9 @@ ErrCode BackupExtExtension::IncrementalAllFileReady(const TarMap &pkgInfo,
     return ret;
 }
 
-int BackupExtExtension::OpenFileWithFDSan(const std::string &path)
+int BackupExtExtension::OpenFileWithFDSan(const std::string &path, int flags)
 {
-    int fd = open(path.data(), O_RDONLY);
+    int fd = open(path.data(), flags);
     if (fd >= 0) {
         fdsan_exchange_owner_tag(fd, 0, BConstants::FDSAN_EXT_TAG);
     }

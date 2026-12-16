@@ -66,6 +66,11 @@ std::string StringUtils::StringVectorSerialize(const std::vector<std::string>& v
 {
     size_t total = sizeof(uint64_t);
     for (const auto& str : vec) {
+        if (total > MAX_SERIALIZED_SIZE - sizeof(uint64_t) ||
+            str.size() > MAX_SERIALIZED_SIZE - sizeof(uint64_t) - total) {
+            HILOGE("StringVectorSerialize size would exceed limit or overflow");
+            return {};
+        }
         total += sizeof(uint64_t) + str.size();
     }
     if (total > MAX_SERIALIZED_SIZE) {
