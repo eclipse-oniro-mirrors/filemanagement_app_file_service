@@ -104,7 +104,7 @@ ErrCode SvcSessionManager::Active(Impl newImpl, bool isOccupyingSession)
         unique_lock<shared_mutex> lockEnhance(lockEnhance_);
         implEnhance_.clientToken = impl_.clientToken;
     }
-    IncreaseSessionCnt("ActiveSession");
+    IncreaseSessionCnt(__PRETTY_FUNCTION__);
     return BError(BError::Codes::OK);
 }
 
@@ -141,7 +141,7 @@ ErrCode SvcSessionManager::Deactive(const wptr<IRemoteObject> &remoteInAction, b
         unique_lock<shared_mutex> lockEnhance(lockEnhance_);
         implEnhance_ = {};
     }
-    DecreaseSessionCnt("DeactiveSession");
+    DecreaseSessionCnt(__PRETTY_FUNCTION__);
     return BError(BError::Codes::OK);
 }
 
