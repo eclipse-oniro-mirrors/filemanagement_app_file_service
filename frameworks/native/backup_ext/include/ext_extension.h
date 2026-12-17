@@ -518,7 +518,6 @@ private:
     std::string backupInfo_;
     OHOS::ThreadPool threadPool_;
     OHOS::ThreadPool manageJsonFilePool_;
-    std::mutex updateSendRateLock_;
     std::condition_variable startSendFdRateCon_;
     std::condition_variable waitSendFdCon_;
     std::mutex startSendMutex_;
