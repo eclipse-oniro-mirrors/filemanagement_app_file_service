@@ -982,8 +982,7 @@ public:
     std::string scannedInfo_;
     std::condition_variable gcVariable_;
     std::mutex gcMtx_;
-    std::shared_ptr<GcProgressInfo> gcProgress_ = nullptr;
-    std::atomic<bool> isGcTaskDone_ = {false};
+    std::atomic<bool> gcRunning_ = {false};
     std::mutex getLocalLock_;
 
     bool isIncBackup_ = false;

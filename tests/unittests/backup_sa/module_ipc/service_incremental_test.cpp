@@ -787,9 +787,12 @@ public:
     static inline shared_ptr<ServiceMock> srvMock = nullptr;
     static inline shared_ptr<DirectoryFuncMock> directMock = nullptr;
     static inline std::thread gcMockThread;
+    static inline std::promise<void> gcFuncEntered;
 
     static int GcFuncMock1(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4);
     static int GcFuncMock2(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4);
+    static int GcFuncMock3(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4);
+    static int GcFuncMock4(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4);
 };
 
 void ServiceIncrementalTest::SetUpTestCase(void)
@@ -873,6 +876,24 @@ int ServiceIncrementalTest::GcFuncMock2(int argv1, unsigned int argv2, unsigned 
     });
     int mockRes = -1;
     return mockRes;
+}
+
+int ServiceIncrementalTest::GcFuncMock3(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4)
+{
+    gcMockThread = thread([argv4]() {
+        argv4(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, 100, 0);
+    });
+    return 0;
+}
+
+int ServiceIncrementalTest::GcFuncMock4(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4)
+{
+    gcFuncEntered.set_value();
+    gcMockThread = thread([argv4]() {
+        this_thread::sleep_for(std::chrono::milliseconds(100));
+        argv4(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, 100, 0);
+    });
+    return 0;
 }
 /**
  * @tc.number: SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0000
@@ -2765,26 +2786,26 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_DealWithGcErrcode_0101, 
     try {
         bool testStatus = true;
         ASSERT_TRUE(service != nullptr);
-        service->gcProgress_ = std::make_shared<GcProgressInfo>();
-        service->gcProgress_->errcode.store(BConstants::GC_DEVICE_OK);
-        auto res = service->DealWithGcErrcode(testStatus, service->gcProgress_);
+        std::shared_ptr<GcProgressInfo> testGCProgressInfo = std::make_shared<GcProgressInfo>();
+        testGCProgressInfo->errcode.store(BConstants::GC_DEVICE_OK);
+        auto res = service->DealWithGcErrcode(testStatus, testGCProgressInfo);
         EXPECT_EQ(res, ERROR_OK);
 
-        service->gcProgress_->errcode.store(BConstants::GC_DEVICE_INCOMPATIBLE);
-        res = service->DealWithGcErrcode(testStatus, service->gcProgress_);
+        testGCProgressInfo->errcode.store(BConstants::GC_DEVICE_INCOMPATIBLE);
+        res = service->DealWithGcErrcode(testStatus, testGCProgressInfo);
         EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_INCOMPATIBLE));
-        
-        service->gcProgress_->errcode.store(BConstants::GC_TASK_TIMEOUT);
-        res = service->DealWithGcErrcode(testStatus, service->gcProgress_);
+
+        testGCProgressInfo->errcode.store(BConstants::GC_TASK_TIMEOUT);
+        res = service->DealWithGcErrcode(testStatus, testGCProgressInfo);
         EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_MISSION_TIMEOUT));
 
         int testCode = 1; // 其余错误码
-        service->gcProgress_->errcode.store(testCode);
-        res = service->DealWithGcErrcode(testStatus, service->gcProgress_);
+        testGCProgressInfo->errcode.store(testCode);
+        res = service->DealWithGcErrcode(testStatus, testGCProgressInfo);
         EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_GC_FAILED));
 
         testStatus = false;
-        res = service->DealWithGcErrcode(testStatus, service->gcProgress_);
+        res = service->DealWithGcErrcode(testStatus, testGCProgressInfo);
         EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_MISSION_TIMEOUT));
     } catch (...) {
         EXPECT_TRUE(false);
@@ -2979,6 +3000,108 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartCleanData_0108, Tes
     service->isOccupyingSession_.store(false);
     EXPECT_EQ(res, BError(BError::Codes::SA_INVAL_ARG).GetCode());
     GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_StartCleanData_0108";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_StartGC_0101
+ * @tc.name: SUB_ServiceIncremental_StartGC_0101
+ * @tc.desc: 测试 StartGC 函数 gc task already running
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0101, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_StartGC_0101";
+    int testTriggerType = 0;
+    unsigned int testWriteSize = 1000;
+    unsigned int testWaitTime = 180;
+    service->gcRunning_.store(true);
+    auto res = service->StartGC(testTriggerType, testWriteSize, testWaitTime);
+    service->gcRunning_.store(false);
+    EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_GC_FAILED));
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_StartGC_0101";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_StartGC_0102
+ * @tc.name: SUB_ServiceIncremental_StartGC_0102
+ * @tc.desc: 测试 StartGC 函数 gc task success
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0102, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_StartGC_0102";
+    int testTriggerType = 0;
+    unsigned int testWriteSize = 1000;
+    unsigned int testWaitTime = 180;
+    void *handle = &testTriggerType;
+    EXPECT_CALL(*dlFuncMock, dlopen(_, _)).WillOnce(Return(handle));
+    EXPECT_CALL(*dlFuncMock, dlsym(_, _)).WillOnce(Return(reinterpret_cast<void *>(GcFuncMock3)));
+    auto res = service->StartGC(testTriggerType, testWriteSize, testWaitTime);
+    EXPECT_EQ(res, ERROR_OK);
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_StartGC_0102";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_StartGC_0103
+ * @tc.name: SUB_ServiceIncremental_StartGC_0103
+ * @tc.desc: 测试 StartGC 函数 gc running flag released after call finished
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0103, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_StartGC_0103";
+    int testTriggerType = 0;
+    unsigned int testWriteSize = 1000;
+    unsigned int testWaitTime = 180;
+    void *handle = &testTriggerType;
+    EXPECT_CALL(*dlFuncMock, dlopen(_, _)).Times(2).WillRepeatedly(Return(handle));
+    EXPECT_CALL(*dlFuncMock, dlsym(_, _)).Times(2).WillRepeatedly(Return(reinterpret_cast<void *>(GcFuncMock3)));
+    auto firstRes = service->StartGC(testTriggerType, testWriteSize, testWaitTime);
+    EXPECT_EQ(firstRes, ERROR_OK);
+    if (gcMockThread.joinable()) {
+        gcMockThread.join();
+    }
+    auto secondRes = service->StartGC(testTriggerType, testWriteSize, testWaitTime);
+    EXPECT_EQ(secondRes, ERROR_OK);
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_StartGC_0103";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_StartGC_0104
+ * @tc.name: SUB_ServiceIncremental_StartGC_0104
+ * @tc.desc: 测试 StartGC 函数 concurrent request rejected
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0104, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_StartGC_0104";
+    int testTriggerType = 0;
+    unsigned int testWriteSize = 1000;
+    unsigned int testWaitTime = 180;
+    void *handle = &testTriggerType;
+    EXPECT_CALL(*dlFuncMock, dlopen(_, _)).WillOnce(Return(handle));
+    EXPECT_CALL(*dlFuncMock, dlsym(_, _)).WillOnce(Return(reinterpret_cast<void *>(GcFuncMock4)));
+    gcFuncEntered = std::promise<void>();
+    auto gcResult = std::async(std::launch::async, [&]() {
+        return service->StartGC(testTriggerType, testWriteSize, testWaitTime);
+    });
+    gcFuncEntered.get_future().wait();
+    auto res = service->StartGC(testTriggerType, testWriteSize, testWaitTime);
+    EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_GC_FAILED));
+    EXPECT_EQ(gcResult.get(), ERROR_OK);
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_StartGC_0104";
 }
 
 /**
