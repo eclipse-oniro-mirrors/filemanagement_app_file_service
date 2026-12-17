@@ -154,6 +154,23 @@ public:
     }
     ~BackupExtExtension()
     {
+        // 兜底：异常会话（如客户端死亡未通知）下先停止预上报消费者，避免线程池 Stop 时 join 卡死；
+        // 消费者每 100ms 重检等待条件，置位后无需额外唤醒文件等待
+        preScanReportStop_.store(true);
+        {
+            std::lock_guard<std::mutex> lock(startSendMutex_);
+            sendRateAbort_.store(true);
+        }
+        startSendFdRateCon_.notify_all();
+        // 兜底：中止预扫描，避免析构时 threadPool_ 的备份任务还卡在 WaitForPreScanDone（最长 60s）
+        std::shared_ptr<PreScanState> preScanState;
+        {
+            std::lock_guard<std::mutex> lock(preScanStateMutex_);
+            preScanState = preScanState_;
+        }
+        if (preScanState != nullptr) {
+            (void)preScanState->RequestAbort();
+        }
         onProcessTimeoutTimer_.Shutdown();
         threadPool_.Stop();
         onProcessTaskPool_.Stop();

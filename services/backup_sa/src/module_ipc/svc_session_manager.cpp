@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -104,7 +104,7 @@ ErrCode SvcSessionManager::Active(Impl newImpl, bool isOccupyingSession)
         unique_lock<shared_mutex> lockEnhance(lockEnhance_);
         implEnhance_.clientToken = impl_.clientToken;
     }
-    IncreaseSessionCnt(__PRETTY_FUNCTION__);
+    IncreaseSessionCnt("ActiveSession");
     return BError(BError::Codes::OK);
 }
 
@@ -141,8 +141,25 @@ ErrCode SvcSessionManager::Deactive(const wptr<IRemoteObject> &remoteInAction, b
         unique_lock<shared_mutex> lockEnhance(lockEnhance_);
         implEnhance_ = {};
     }
-    DecreaseSessionCnt(__PRETTY_FUNCTION__);
+    DecreaseSessionCnt("DeactiveSession");
     return BError(BError::Codes::OK);
+}
+
+void SvcSessionManager::DisconnectAllExtensions()
+{
+    std::vector<sptr<SvcBackupConnection>> connections;
+    {
+        shared_lock<shared_mutex> lock(lock_);
+        for (auto &&item : impl_.backupExtNameMap) {
+            if (item.second.backUpConnection != nullptr) {
+                connections.push_back(item.second.backUpConnection);
+            }
+        }
+    }
+    for (auto &&connection : connections) {
+        HILOGI("client died, disconnect backup extension");
+        (void)connection->DisconnectBackupExtAbility();
+    }
 }
 
 ErrCode SvcSessionManager::VerifyBundleName(const string &bundleName, bool isStrict)
@@ -382,7 +399,7 @@ void SvcSessionManager::UpdateDfxInfo(const std::string &bundleName, uint64_t un
     }
     proxy->UpdateDfxInfo(info);
 }
- 
+
 void SvcSessionManager::SetBroadcastResult(const std::string &bundleName, int32_t result)
 {
     unique_lock<shared_mutex> lock(lock_);
@@ -517,7 +534,7 @@ ErrCode SvcSessionManager::InitClient(Impl &newImpl)
             HILOGW("It's curious that the backup sa dies before the backup client");
             return;
         }
-        (void)revPtrStrong->SessionDeactive();
+        (void)revPtrStrong->SessionDeactive(true);
     };
     deathRecipient_ = sptr(new SvcDeathRecipient(callback));
     remoteObj->AddDeathRecipient(deathRecipient_);
@@ -1642,7 +1659,7 @@ void SvcSessionManager::SetSupportWithoutTar(const std::string &bundleName, bool
     it->second.isSupportWithoutTar = isSupportWithoutTar;
     HILOGI("bundleName:%{public}s, set isSupportWithoutTar:%{public}d.", bundleName.c_str(), isSupportWithoutTar);
 }
- 
+
 bool SvcSessionManager::GetSupportWithoutTar(const std::string &bundleName)
 {
     shared_lock<shared_mutex> lock(lock_);
@@ -1709,7 +1726,7 @@ void SvcSessionManager::SetBatchSize(const std::string &bundleName, int32_t batc
     it->second.batchSize = batchSize;
     HILOGI("bundleName:%{public}s, set batchSize:%{public}d.", bundleName.c_str(), batchSize);
 }
- 
+
 int32_t SvcSessionManager::GetBatchSize(const std::string &bundleName)
 {
     shared_lock<shared_mutex> lock(lock_);

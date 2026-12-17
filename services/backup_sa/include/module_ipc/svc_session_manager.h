@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -235,6 +235,11 @@ public:
      * @return wptr<SvcBackupConnection>
      */
     wptr<SvcBackupConnection> GetExtConnection(const BundleName &bundleName);
+
+    /**
+     * @brief 客户端异常死亡时主动断开所有扩展连接，触发扩展侧 ExtClear 停止预扫描/上报线程与定时器
+     */
+    void DisconnectAllExtensions();
 
     void UpdateDfxInfo(const std::string &bundleName, uint64_t uniqId);
 
