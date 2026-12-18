@@ -42,7 +42,7 @@ void ExtRuntimeConfig::LoadSkipErrno(const vector<int> &errnoList)
     for (int32_t errnoValue : skipErrno) {
         errnoStr.append(to_string(errnoValue)).append(" ");
     }
-    unique_lock<shared_mutex> autoLock(mutex_);
+    unique_lock<shared_mutex> autoLock(configLock_);
     skipErrno_ = std::move(skipErrno);
     HILOGI("Skip errno loaded:[%{public}s]", errnoStr.c_str());
 }
@@ -53,19 +53,19 @@ bool ExtRuntimeConfig::IsSkipErrno(int32_t errCode) const
     if (errCode == BConstants::ERRNO_NO_PERMISSION) {
         return true;
     }
-    shared_lock<shared_mutex> autoLock(mutex_);
+    shared_lock<shared_mutex> autoLock(configLock_);
     return skipErrno_.count(errCode) > 0;
 }
 
 void ExtRuntimeConfig::ClearSkipErrno()
 {
-    unique_lock<shared_mutex> autoLock(mutex_);
+    unique_lock<shared_mutex> autoLock(configLock_);
     skipErrno_.clear();
 }
 
 set<int32_t> ExtRuntimeConfig::GetSkipErrno() const
 {
-    shared_lock<shared_mutex> autoLock(mutex_);
+    shared_lock<shared_mutex> autoLock(configLock_);
     return skipErrno_;
 }
 } // namespace OHOS::FileManagement::Backup

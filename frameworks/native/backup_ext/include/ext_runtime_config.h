@@ -94,8 +94,8 @@ private:
     ExtRuntimeConfig() = default;
     ~ExtRuntimeConfig() = default;
 
-    // 配置在连接期写入一次、运行期被多处读取，使用读写锁避免并发判定互相阻塞
-    mutable std::shared_mutex mutex_;
+    // 本类所有配置项共用此读写锁：连接期写入一次，运行期多处并发读取
+    mutable std::shared_mutex configLock_;
     std::set<int32_t> skipErrno_;
 };
 } // namespace OHOS::FileManagement::Backup
