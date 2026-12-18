@@ -15,6 +15,8 @@
 
 #include "tar_file.h"
 
+#include "ext_runtime_config.h"
+
 #include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -98,7 +100,7 @@ bool TarFile::Packet(const vector<pair<string, string>> &files,
         if (!TraversalFile(rootPath_, err, item.second)) {
             HILOGE("ReportErr Failed to traversal file, file path is:%{public}s, err = %{public}d",
                    GetAnonyPath(rootPath_).c_str(), err);
-            if (err != EACCES) {
+            if (!ExtRuntimeConfig::GetInstance().IsSkipErrno(err)) {
                 reportCb(GetAnonyPath(rootPath_), err);
             }
         }
@@ -130,7 +132,7 @@ bool TarFile::Packet(const vector<string> &srcFiles, const string &tarFileName, 
         if (!TraversalFile(rootPath_, err)) {
             HILOGE("ReportErr Failed to traversal file, file path is:%{public}s, err = %{public}d",
                 GetAnonyPath(rootPath_).c_str(), err);
-            if (err != EACCES) {
+            if (!ExtRuntimeConfig::GetInstance().IsSkipErrno(err)) {
                 reportCb(GetAnonyPath(rootPath_), err);
             }
         }
@@ -166,7 +168,7 @@ bool TarFile::Packet(const std::vector<std::shared_ptr<ISmallFileInfo>> &srcFile
         if (!TraversalFile(rootPath_, err, fileInfo->GetRestorePath())) {
             HILOGE("ReportErr Failed to traversal file, file path is:%{public}s, err = %{public}d",
                 GetAnonyPath(rootPath_).c_str(), err);
-            if (err != EACCES) {
+            if (!ExtRuntimeConfig::GetInstance().IsSkipErrno(err)) {
                 reportCb("add file fail, path=" + rootPath_ + ", restorePath=" + fileInfo->GetRestorePath(), err);
             }
         }
@@ -225,8 +227,8 @@ bool TarFile::TraversalFile(string &backupPath, int &err, const std::string &res
         return false;
     }
     int fd = open(backupPath.c_str(), O_RDONLY | O_UNCACHE);
-    if (fd < 0 && errno == ERR_NO_PERMISSION) {
-        HILOGI("noPermissionFlie, don't need to backup, path = %{public}s, err = %{public}d",
+    if (fd < 0 && ExtRuntimeConfig::GetInstance().IsSkipErrno(errno)) {
+        HILOGI("skip file, don't need to backup, path = %{public}s, err = %{public}d",
             GetAnonyString(backupPath).c_str(), errno);
         return true;
     } else if (fd >= 0) {

@@ -59,11 +59,6 @@ ErrCode BackupExtExtension::HandleBackup(bool isClearData)
     return BExtExtension::extExtension->HandleBackup(isClearData);
 }
 
-void BackupExtExtension::LoadErrnoSkipConfig()
-{
-    BExtExtension::extExtension->LoadErrnoSkipConfig();
-}
-
 int BackupExtExtension::DoBackup(TarMap &bigFileInfo, TarMap &bigFileInfoBackuped,
     map<string, size_t> &smallFiles, uint32_t includesNum, uint32_t excludesNum)
 {

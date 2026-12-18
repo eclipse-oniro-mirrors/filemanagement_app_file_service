@@ -608,45 +608,11 @@ ErrCode BackupExtExtension::GetIncrementalRpFileHandle(const std::string &fileNa
     }
 }
 
-void BackupExtExtension::LoadErrnoSkipConfig()
-{
-    // SA 已按应用解析好需跳过的错误码，随 Want 下发，此处直接缓存
-    std::set<int32_t> skipErrno;
-    if (extension_ != nullptr) {
-        std::vector<int> errnoList = extension_->GetSkipErrno();
-        skipErrno.insert(errnoList.begin(), errnoList.end());
-    }
-    std::string errnoStr;
-    for (int32_t errnoValue : skipErrno) {
-        errnoStr.append(std::to_string(errnoValue)).append(" ");
-    }
-    std::lock_guard<std::mutex> autoLock(skipErrnoLock_);
-    skipErrno_ = std::move(skipErrno);
-    HILOGI("Skip errno loaded:[%{public}s]", errnoStr.c_str());
-}
-
-void BackupExtExtension::ClearSkipErrno()
-{
-    std::lock_guard<std::mutex> autoLock(skipErrnoLock_);
-    skipErrno_.clear();
-}
-
-bool BackupExtExtension::IsSkipErrno(int32_t errCode) const
-{
-    // 无权限错误码为原有默认跳过项，配置下发的列表在其基础上追加
-    bool skip = errCode == BConstants::ERRNO_NO_PERMISSION;
-    if (!skip) {
-        std::lock_guard<std::mutex> autoLock(skipErrnoLock_);
-        skip = skipErrno_.count(errCode) > 0;
-    }
-    return skip;
-}
-
 ErrCode BackupExtExtension::HandleClear()
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     // 会话结束时清空跳过错误码集合，避免下一轮沿用本轮配置
-    ClearSkipErrno();
+    ExtRuntimeConfig::GetInstance().ClearSkipErrno();
     try {
         HILOGI("begin clear");
         if (extension_ == nullptr) {
@@ -741,7 +707,7 @@ ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, con
     if (fdval < 0) {
         errCode = errno;
         HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(), errCode);
-        if (IsSkipErrno(errCode)) {
+        if (ExtRuntimeConfig::GetInstance().IsSkipErrno(errCode)) {
             HILOGW("skip file, path: %{public}s, err:%{public}d", GetAnonyPath(filePath).c_str(), errCode);
             return errCode;
         }
@@ -791,7 +757,7 @@ void BackupExtExtension::ProcessReadysInfo(std::vector<std::shared_ptr<IFileInfo
             int errCode = errno;
             HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(),
                    errCode);
-            if (IsSkipErrno(errCode)) {
+            if (ExtRuntimeConfig::GetInstance().IsSkipErrno(errCode)) {
                 HILOGW("skip file, path: %{public}s, err:%{public}d", GetAnonyPath(filePath).c_str(), errCode);
                 it = allFiles.erase(it);
                 continue;
@@ -2472,7 +2438,7 @@ ErrCode BackupExtExtension::IncrementalBigFileReady(TarMap &pkgInfo,
             HILOGE("IncrementalBigFileReady open file failed, file name is %{public}s, err = %{public}d",
                 GetAnonyString(path).c_str(), errno);
             errCode = errno;
-            if (IsSkipErrno(errCode)) {
+            if (ExtRuntimeConfig::GetInstance().IsSkipErrno(errCode)) {
                 HILOGW("skip file, path: %{public}s, err:%{public}d", GetAnonyString(path).c_str(), errCode);
                 skippedFiles.emplace_back(item.first.c_str());
                 continue;

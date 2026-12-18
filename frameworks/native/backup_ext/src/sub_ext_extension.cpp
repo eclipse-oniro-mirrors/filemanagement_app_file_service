@@ -165,8 +165,6 @@ ErrCode BackupExtExtension::IncrementalOnBackup(bool isClearData)
             .GetCode();
     }
     curScenario_ = BackupRestoreScenario::INCREMENTAL_BACKUP;
-    // 增量备份同样要缓存需跳过的错误码，供打开文件时统一判定
-    LoadErrnoSkipConfig();
     AsyncTaskOnIncrementalBackup();
     return ERR_OK;
 }

@@ -234,7 +234,6 @@ private:
     BConstants::ExtensionRestoreScene restoreScene_ {BConstants::ExtensionRestoreScene::NORMAL};
     std::string callerBundleName_;
     // Want 透传的打开文件需跳过的错误码列表
-    std::vector<int> skipErrno_;
     
 public:
     bool GetSupportWithoutTar() const;
@@ -242,12 +241,6 @@ public:
     int32_t GetBatchSize() const;
     BConstants::ExtensionRestoreScene GetRestoreScene() const;
     std::string GetCallerBundleName() const;
-    /**
-     * @brief 获取 Want 透传的需跳过的错误码列表
-     *
-     * @return 需跳过的错误码列表；未下发时为空
-     */
-    std::vector<int> GetSkipErrno() const;
 };
 } // namespace OHOS::FileManagement::Backup
 

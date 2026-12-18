@@ -41,6 +41,7 @@
 #include "b_radar/radar_app_statistic.h"
 #include "backup_file.h"
 #include "ext_backup_js.h"
+#include "ext_runtime_config.h"
 #include "extension_stub.h"
 #include "service_common.h"
 #include "iservice.h"
@@ -562,26 +563,6 @@ private:
     void AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, bool isSupportWithoutTar);
     void WaitforFdAppendComplete(std::vector<std::shared_ptr<IFileInfo>> &files);
     std::string FileInfoToString(std::shared_ptr<IFileInfo> fileInfo);
-    /**
-     * @brief 缓存 Want 透传的需跳过错误码列表
-     *
-     * @note 在备份启动时调用一次；列表由 SA 按应用解析后经 Want 下发，
-     *       未下发时集合为空，此时仍默认跳过无权限错误码
-     */
-    void LoadErrnoSkipConfig();
-    /**
-     * @brief 判断打开文件失败的错误码是否属于当前应用需跳过的错误码
-     *
-     * @param errCode 打开失败的错误码
-     * @return 需跳过返回 true
-     */
-    bool IsSkipErrno(int32_t errCode) const;
-    /**
-     * @brief 清空缓存的跳过错误码集合
-     *
-     * @note 会话结束时调用，避免下一轮沿用本轮下发的内容
-     */
-    void ClearSkipErrno();
     std::shared_mutex lock_;
     std::shared_ptr<ExtBackup> extension_;
     std::string backupInfo_;
@@ -591,9 +572,6 @@ private:
     std::condition_variable waitSendFdCon_;
     std::mutex startSendMutex_;
     std::mutex waitTimeLock_;
-    mutable std::mutex skipErrnoLock_;
-    // 备份启动时按当前应用解析出的需跳过错误码，open 文件时统一使用
-    std::set<int32_t> skipErrno_;
     std::string bundleName_;
     int32_t sendRate_ = BConstants::DEFAULT_FD_SEND_RATE;
     bool isClearData_ {true};
