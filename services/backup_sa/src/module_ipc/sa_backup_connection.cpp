@@ -38,24 +38,31 @@ ErrCode SABackupConnection::ConnectBackupSAExt(std::string bundleName, std::stri
 ErrCode SABackupConnection::DisconnectBackupSAExt()
 {
     HILOGI("called begin");
-    if (!isLoaded_.load() || !isConnected_.load() || !proxy_) {
-        HILOGD("No need to unload, connect first");
-        return BError(BError::Codes::OK);
+    int32_t saId = BConstants::BACKUP_DEFAULT_SA_ID;
+    std::string bundleName;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!isLoaded_.load() || !isConnected_.load() || !proxy_) {
+            HILOGD("No need to unload, connect first");
+            return BError(BError::Codes::OK);
+        }
+        isConnected_.store(false);
+        isLoaded_.store(false);
+        proxy_ = nullptr;
+        bundleName = bundleName_;
+        saId = saId_;
+        string().swap(bundleName_);
+        saId_ = BConstants::BACKUP_DEFAULT_SA_ID;
+        reloadNum_.store(0);
     }
-    isConnected_.store(false);
-    isLoaded_.store(false);
-    proxy_ = nullptr;
-    string().swap(bundleName_);
-    saId_ = BConstants::BACKUP_DEFAULT_SA_ID;
-    reloadNum_.store(0);
     sptr<ISystemAbilityManager> samgrProxy = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
         if (!samgrProxy) {
         HILOGE("SamgrProxy is nullptr");
         return BError(BError::Codes::SA_EXT_ERR_SAMGR);
     }
-    int32_t result = samgrProxy->UnloadSystemAbility(saId_);
+    int32_t result = samgrProxy->UnloadSystemAbility(saId);
     if (result != ERR_OK) {
-        HILOGE("UnloadSA, UnloadSystemAbility %{public}s result: %{public}d", bundleName_.c_str(), result);
+        HILOGE("UnloadSA, UnloadSystemAbility %{public}s result: %{public}d", bundleName.c_str(), result);
     }
     return BError(BError::Codes::OK);
 }
@@ -186,17 +193,21 @@ ErrCode SABackupConnection::CallBackupSA()
     auto task = [this]() {
         HILOGI("called begin");
         sptr<ILocalAbilityManager> localProxy;
+        int32_t saId = BConstants::BACKUP_DEFAULT_SA_ID;
+        std::string bundleName;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             localProxy = proxy_;
+            saId = saId_;
+            bundleName = bundleName_;
         }
         if (localProxy) {
             HILOGI("SA backup called begin");
-            int32_t ret = localProxy->SystemAbilityExtProc(BConstants::EXTENSION_BACKUP, saId_, this);
+            int32_t ret = localProxy->SystemAbilityExtProc(BConstants::EXTENSION_BACKUP, saId, this);
             HILOGI("SA backup done %{public}d", ret);
             int fd = parcel_.ReadFileDescriptor();
             std::string result = parcel_.ReadString();
-            onBackupCb_(bundleName_, fd, result, ret);
+            onBackupCb_(bundleName, fd, result, ret);
         }
     };
 
@@ -216,16 +227,20 @@ ErrCode SABackupConnection::CallRestoreSA(UniqueFd fd)
     auto task = [this]() {
         HILOGI("called begin");
         sptr<ILocalAbilityManager> localProxy;
+        int32_t saId = BConstants::BACKUP_DEFAULT_SA_ID;
+        std::string bundleName;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             localProxy = proxy_;
+            saId = saId_;
+            bundleName = bundleName_;
         }
         if (localProxy) {
             HILOGI("SA restore called begin");
-            int32_t ret = localProxy->SystemAbilityExtProc(BConstants::EXTENSION_RESTORE, saId_, this);
+            int32_t ret = localProxy->SystemAbilityExtProc(BConstants::EXTENSION_RESTORE, saId, this);
             HILOGI("SA restore done %{public}d", ret);
             std::string result = parcel_.ReadString();
-            onRestoreCb_(bundleName_, result, ret);
+            onRestoreCb_(bundleName, result, ret);
         }
     };
 

@@ -910,17 +910,25 @@ void BackupExtExtension::StartOnProcessTimeOutTimer(wptr<BackupExtExtension> obj
             HILOGI("onProcess timeout callback ignored, session finished");
             return;
         }
-        if (extPtr->onProcessTimeoutCnt_.load() >= BConstants::APP_ON_PROCESS_TIMEOUT_MAX_COUNT ||
-            extPtr->isFirstCallOnProcess_.load()) {
-            HILOGE("The extension invokes the onProcess for more than three times or the first invoking of the "
-                "onProcess times out, timeoutCnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
+        bool needTerminate = false;
+        {
             std::unique_lock<std::mutex> lock(extPtr->onProcessLock_);
-            extPtr->stopCallJsOnProcess_.store(true);
-            extPtr->isFirstCallOnProcess_.store(false);
-            extPtr->isExecAppDone_.store(true);
-            extPtr->onProcessTimeoutCnt_ = 0;
-            extPtr->execOnProcessCon_.notify_one();
-            lock.unlock();
+            if (extPtr->onProcessTimeoutCnt_.load() >= BConstants::APP_ON_PROCESS_TIMEOUT_MAX_COUNT ||
+                extPtr->isFirstCallOnProcess_.load()) {
+                HILOGE("The extension invokes the onProcess for more than three times or the first invoking of the "
+                    "onProcess times out, timeoutCnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
+                extPtr->stopCallJsOnProcess_.store(true);
+                extPtr->isFirstCallOnProcess_.store(false);
+                extPtr->isExecAppDone_.store(true);
+                extPtr->onProcessTimeoutCnt_ = 0;
+                extPtr->execOnProcessCon_.notify_one();
+                needTerminate = true;
+            } else {
+                extPtr->onProcessTimeoutCnt_++;
+                extPtr->onProcessTimeout_.store(true);
+            }
+        }
+        if (needTerminate) {
             if (scenario == BackupRestoreScenario::FULL_BACKUP || scenario == BackupRestoreScenario::FULL_RESTORE) {
                 extPtr->AbortPreScan();
                 extPtr->AppDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
@@ -930,8 +938,6 @@ void BackupExtExtension::StartOnProcessTimeOutTimer(wptr<BackupExtExtension> obj
             }
             return;
         }
-        extPtr->onProcessTimeoutCnt_++;
-        extPtr->onProcessTimeout_.store(true);
         HILOGE("Extension onProcess timeout, Increase cnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
     };
     int timeout = isFirstCallOnProcess_.load() ? BConstants::FIRST_CALL_APP_ON_PROCESS_MAX_TIMEOUT :
@@ -1006,6 +1012,7 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
 ErrCode BackupExtExtension::UpdateFdSendRate(const std::string &bundleName, int32_t sendRate)
 {
     try {
+        HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
         VerifyCaller();
         // 与 WaitToSendFd 使用同一把锁读写 sendRate_，并在锁内通知，避免数据竞争与丢失唤醒
         std::lock_guard<std::mutex> lock(startSendMutex_);
@@ -1497,9 +1504,12 @@ std::function<void(ErrCode, std::string)> BackupExtExtension::ReportOnProcessRes
         extPtr->CloseOnProcessTimeOutTimer();
         extPtr->isFirstCallOnProcess_.store(false);
         extPtr->onProcessTimeout_.store(false);
-        if (extPtr->onProcessTimeoutCnt_.load() > 0) {
-            extPtr->onProcessTimeoutCnt_ = 0;
-            HILOGI("onProcess execute success, reset onProcessTimeoutCnt");
+        {
+            std::unique_lock<std::mutex> lock(extPtr->onProcessLock_);
+            if (extPtr->onProcessTimeoutCnt_.load() > 0) {
+                extPtr->onProcessTimeoutCnt_ = 0;
+                HILOGI("onProcess execute success, reset onProcessTimeoutCnt");
+            }
         }
         if (processInfo.size() == 0) {
             HILOGE("Current extension has no js method named onProcess.");
