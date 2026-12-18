@@ -44,6 +44,12 @@ void ExtRuntimeConfig::LoadSkipErrno(const vector<int> &errnoList)
     }
     unique_lock<shared_mutex> autoLock(configLock_);
     skipErrno_ = std::move(skipErrno);
+    if (skipErrno_.empty()) {
+        // 未下发有效配置时仅保留默认跳过项，需明确记录以免排障时误判为配置丢失
+        HILOGI("No skip errno configured, only default errno %{public}d is skipped",
+            BConstants::ERRNO_NO_PERMISSION);
+        return;
+    }
     HILOGI("Skip errno loaded:[%{public}s]", errnoStr.c_str());
 }
 

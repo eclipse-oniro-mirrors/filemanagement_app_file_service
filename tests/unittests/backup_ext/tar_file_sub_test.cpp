@@ -841,11 +841,11 @@ HWTEST_F(TarFileSubTest, SUB_Tar_File_Packet_Pair_0500, testing::ext::TestSize.L
     EXPECT_CALL(*funcMock, fopen(_, _)).WillOnce(Return(tmpFile));
     EXPECT_CALL(*funcMock, access(_, _)).WillRepeatedly(Return(0));
     // 下发 ENOENT：打包阶段打开失败同样按配置跳过，不回调上报
-    ExtRuntimeConfig::GetInstance().LoadSkipErrno({BConstants::ERRNO_FILE_NOT_FOUND});
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
     try {
         vector<pair<string, string>> files = {{"f1", ""}};
         TarFile::GetInstance().tarMap_.clear();
-        errno = BConstants::ERRNO_FILE_NOT_FOUND;
+        errno = ENOENT;
         bool ret = TarFile::GetInstance().Packet(files, tarFileName, pkPath, tarMap, reportCb);
         EXPECT_TRUE(ret);
         EXPECT_EQ(reportCbCallCount, 0);
@@ -854,7 +854,7 @@ HWTEST_F(TarFileSubTest, SUB_Tar_File_Packet_Pair_0500, testing::ext::TestSize.L
         ExtRuntimeConfig::GetInstance().ClearSkipErrno();
         reportCbCallCount = 0;
         TarFile::GetInstance().tarMap_.clear();
-        errno = BConstants::ERRNO_FILE_NOT_FOUND;
+        errno = ENOENT;
         ret = TarFile::GetInstance().Packet(files, tarFileName, pkPath, tarMap, reportCb);
         EXPECT_TRUE(ret);
         EXPECT_EQ(reportCbCallCount, 1);

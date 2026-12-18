@@ -325,8 +325,6 @@ static inline std::string ERRNO_SKIP_ERRNO_JSON = "errno";
 static inline std::string ERRNO_SKIP_BUNDLE_NAMES_JSON = "bundleNames";
 // 单个名单中允许解析的包名数量上限
 constexpr size_t MAX_ERRNO_SKIP_BUNDLE_COUNT = 1000;
-// 文件打开失败时 errno 的取值 2，即 ENOENT（文件或路径不存在）
-constexpr int32_t ERRNO_FILE_NOT_FOUND = 2;
 // 打开文件无权限，即 EACCES；扩展侧默认跳过该错误码，与配置下发的列表取并集
 constexpr int32_t ERRNO_NO_PERMISSION = 13;
 

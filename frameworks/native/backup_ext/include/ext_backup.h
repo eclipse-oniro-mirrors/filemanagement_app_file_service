@@ -187,7 +187,7 @@ public:
      * @brief Invoke the extended function of the APP
      */
     virtual ErrCode InvokeAppExtMethod(ErrCode, const std::string);
-    
+
     /**
      * @brief Called do getBackupCompatibilityInfo.
      */
@@ -233,8 +233,7 @@ private:
     int32_t batchSize_ {500};
     BConstants::ExtensionRestoreScene restoreScene_ {BConstants::ExtensionRestoreScene::NORMAL};
     std::string callerBundleName_;
-    // Want 透传的打开文件需跳过的错误码列表
-    
+
 public:
     bool GetSupportWithoutTar() const;
     std::vector<std::string> GetExcludeInfos() const;

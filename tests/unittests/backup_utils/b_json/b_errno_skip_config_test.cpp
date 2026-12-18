@@ -61,12 +61,12 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0100, testing::ext::TestSize.
 
     // com.example.a：仅跳过 2，13 对所有应用生效
     set<int32_t> skipA = config_.GetSkipErrno(BUNDLE_A);
-    EXPECT_EQ(skipA.count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
+    EXPECT_EQ(skipA.count(ENOENT), 1);
     EXPECT_EQ(skipA.count(EACCES), 1);
 
     // com.example.b：未在 2 的分组中，只跳过对所有应用生效的 13
     set<int32_t> skipB = config_.GetSkipErrno(BUNDLE_B);
-    EXPECT_EQ(skipB.count(BConstants::ERRNO_FILE_NOT_FOUND), 0);
+    EXPECT_EQ(skipB.count(ENOENT), 0);
     EXPECT_EQ(skipB.count(EACCES), 1);
 
     // 空包名返回空集合
@@ -92,7 +92,7 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0200, testing::ext::TestSize.
     ASSERT_TRUE(config_.RefreshFromJson(json));
     set<int32_t> skipA = config_.GetSkipErrno(BUNDLE_A);
     EXPECT_EQ(skipA.size(), 2);
-    EXPECT_EQ(skipA.count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
+    EXPECT_EQ(skipA.count(ENOENT), 1);
     EXPECT_EQ(skipA.count(EACCES), 1);
     // 未配置的错误码不在集合中
     EXPECT_EQ(skipA.count(EIO), 0);
@@ -115,9 +115,9 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0300, testing::ext::TestSize.
         {"errno":2,"bundleNames":["com.example.b"]}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(json));
-    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
-    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_B).count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
-    EXPECT_EQ(config_.GetSkipErrno("com.example.c").count(BConstants::ERRNO_FILE_NOT_FOUND), 0);
+    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(ENOENT), 1);
+    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_B).count(ENOENT), 1);
+    EXPECT_EQ(config_.GetSkipErrno("com.example.c").count(ENOENT), 0);
 
     // 同一 errno 再加一个空数组分组，对该 errno 所有应用生效
     const string jsonAll = R"({"errnoSkipConfig":[
@@ -125,7 +125,7 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0300, testing::ext::TestSize.
         {"errno":2,"bundleNames":[]}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(jsonAll));
-    EXPECT_EQ(config_.GetSkipErrno("com.example.c").count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
+    EXPECT_EQ(config_.GetSkipErrno("com.example.c").count(ENOENT), 1);
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-end B_Errno_Skip_Config_0300";
 }
 
@@ -176,14 +176,14 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0500, testing::ext::TestSize.
         {"errno":2,"bundleNames":["com.example.a","","com.example.a",123,null]}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(json));
-    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
+    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(ENOENT), 1);
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_B).empty());
 
     // 重新加载后旧配置被替换
     ASSERT_TRUE(config_.RefreshFromJson(
         R"({"errnoSkipConfig":[{"errno":2,"bundleNames":["com.example.b"]}]})"));
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_A).empty());
-    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_B).count(BConstants::ERRNO_FILE_NOT_FOUND), 1);
+    EXPECT_EQ(config_.GetSkipErrno(BUNDLE_B).count(ENOENT), 1);
 
     // 解析失败时清空
     EXPECT_FALSE(config_.RefreshFromJson("{invalid"));

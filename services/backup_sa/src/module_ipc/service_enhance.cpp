@@ -217,7 +217,11 @@ std::vector<int> Service::GetSkipErrno(const std::string &bundleName)
     }
     std::set<int32_t> skipErrno = errnoSkipConfig.GetSkipErrno(
         BJsonUtil::ParseBundleNameIndexStr(bundleName).bundleName);
-    HILOGI("Skip errno of %{public}s, size:%{public}zu", bundleName.c_str(), skipErrno.size());
+    std::string errnoStr;
+    for (int32_t errnoValue : skipErrno) {
+        errnoStr.append(std::to_string(errnoValue)).append(" ");
+    }
+    HILOGI("Skip errno of %{public}s is [%{public}s]", bundleName.c_str(), errnoStr.c_str());
     return {skipErrno.begin(), skipErrno.end()};
 }
 }  // namespace OHOS::FileManagement::Backup

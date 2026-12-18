@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <cerrno>
 #include <chrono>
 #include <fstream>
 #include <future>
@@ -2344,15 +2345,15 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0100, testing::ext::T
 {
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_SkipErrno_Test_0100";
     ASSERT_TRUE(extExtension_ != nullptr);
-    ExtRuntimeConfig::GetInstance().LoadSkipErrno({BConstants::ERRNO_FILE_NOT_FOUND});
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
 
     // 下发的错误码：命中跳过，不再继续上报
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
-        errno = BConstants::ERRNO_FILE_NOT_FOUND;
+        errno = ENOENT;
         return -1;
     });
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
-        BConstants::ERRNO_FILE_NOT_FOUND);
+        ENOENT);
 
     // 未下发的错误码：不跳过，随后因 proxy 为空返回错误
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
@@ -2378,18 +2379,18 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0200, testing::ext::T
     ASSERT_TRUE(extExtension_ != nullptr);
 
     // 下发 ENOENT 后生效
-    ExtRuntimeConfig::GetInstance().LoadSkipErrno({BConstants::ERRNO_FILE_NOT_FOUND});
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
-        errno = BConstants::ERRNO_FILE_NOT_FOUND;
+        errno = ENOENT;
         return -1;
     });
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
-        BConstants::ERRNO_FILE_NOT_FOUND);
+        ENOENT);
 
     // 重新下发空列表：ENOENT 不再跳过
     ExtRuntimeConfig::GetInstance().LoadSkipErrno({});
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
-        errno = BConstants::ERRNO_FILE_NOT_FOUND;
+        errno = ENOENT;
         return -1;
     });
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
@@ -2417,15 +2418,15 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0100, testing::ext::TestSize.Le
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Runtime_Config_0100";
     ExtRuntimeConfig &config = ExtRuntimeConfig::GetInstance();
     config.ClearSkipErrno();
-    config.LoadSkipErrno({BConstants::ERRNO_FILE_NOT_FOUND, EIO});
-    EXPECT_TRUE(config.IsSkipErrno(BConstants::ERRNO_FILE_NOT_FOUND));
+    config.LoadSkipErrno({ENOENT, EIO});
+    EXPECT_TRUE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(EIO));
     EXPECT_FALSE(config.IsSkipErrno(EACCES));
     EXPECT_EQ(config.GetSkipErrno().size(), 2);
 
     // 重新加载时整体替换
     config.LoadSkipErrno({EIO});
-    EXPECT_FALSE(config.IsSkipErrno(BConstants::ERRNO_FILE_NOT_FOUND));
+    EXPECT_FALSE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(EIO));
 
     // 清空后不再跳过任何下发项
@@ -2450,7 +2451,7 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0200, testing::ext::TestSize.Le
     config.ClearSkipErrno();
     // 未加载任何列表时仍跳过无权限错误码
     EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
-    EXPECT_FALSE(config.IsSkipErrno(BConstants::ERRNO_FILE_NOT_FOUND));
+    EXPECT_FALSE(config.IsSkipErrno(ENOENT));
 
     config.LoadSkipErrno({});
     EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
@@ -2477,10 +2478,10 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0300, testing::ext::TestSize.Le
 
     // Want 中下发 ENOENT 与 EIO
     AAFwk::Want want;
-    std::vector<int> errnoList {BConstants::ERRNO_FILE_NOT_FOUND, EIO};
+    std::vector<int> errnoList {ENOENT, EIO};
     want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, errnoList);
     config.InitFromWant(want);
-    EXPECT_TRUE(config.IsSkipErrno(BConstants::ERRNO_FILE_NOT_FOUND));
+    EXPECT_TRUE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(EIO));
     EXPECT_EQ(config.GetSkipErrno().size(), errnoList.size());
 
@@ -2488,7 +2489,7 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0300, testing::ext::TestSize.Le
     AAFwk::Want emptyWant;
     config.InitFromWant(emptyWant);
     EXPECT_TRUE(config.GetSkipErrno().empty());
-    EXPECT_FALSE(config.IsSkipErrno(BConstants::ERRNO_FILE_NOT_FOUND));
+    EXPECT_FALSE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Runtime_Config_0300";
 }

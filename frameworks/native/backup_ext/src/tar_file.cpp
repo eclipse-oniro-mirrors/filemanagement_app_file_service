@@ -228,7 +228,7 @@ bool TarFile::TraversalFile(string &backupPath, int &err, const std::string &res
     }
     int fd = open(backupPath.c_str(), O_RDONLY | O_UNCACHE);
     if (fd < 0 && ExtRuntimeConfig::GetInstance().IsSkipErrno(errno)) {
-        HILOGI("skip file, don't need to backup, path = %{public}s, err = %{public}d",
+        HILOGW("skip file in packet, path = %{public}s, err = %{public}d",
             GetAnonyString(backupPath).c_str(), errno);
         return true;
     } else if (fd >= 0) {
