@@ -1,4 +1,4 @@
-/*
+/**
  * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -395,7 +395,7 @@ const int32_t MAX_PATH_LEN = 4096;
 // 预扫描（1822）：会话隔离与等待超时，避免 detach 扫描线程异常时备份永久挂死
 // HandleBackup 是 SA 同步 IPC，会话隔离所有等待共享该总预算，保证同步阻塞有上限
 constexpr int32_t BACKUP_SESSION_ISOLATION_BUDGET_MS = 5 * 1000;
-constexpr int32_t PRE_SCAN_RESULT_WAIT_TIMEOUT_MS = 60 * 1000;  // 异步等预扫描产物的上限
+constexpr int32_t PRE_SCAN_RESULT_WAIT_TIMEOUT_MS = 60 * 60 * 1000;  // 异步等预扫描产物的上限（1 小时）
 constexpr int32_t PRE_SCAN_FILES_WAIT_INTERVAL_MS = 100;        // 上报消费者等待文件的重检间隔
 
 static inline bool CheckBundlePermissions(const std::string &bundleName)
