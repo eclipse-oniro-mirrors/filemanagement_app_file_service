@@ -51,6 +51,7 @@ const std::string DOWNLOAD_PATH = "/storage/Users/currentUser/Download";
 const std::string DESKTOP_PATH = "/storage/Users/currentUser/Desktop";
 const std::string DOCUMENTS_PATH = "/storage/Users/currentUser/Documents";
 const std::string CURRENTUSER = "currentUser";
+constexpr int32_t EXTERNAL_EPERM_CODE = 13900001;
 const std::string READ_WRITE_DOWNLOAD_PERMISSION = "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY";
 const std::string READ_WRITE_DESKTOP_PERMISSION = "ohos.permission.READ_WRITE_DESKTOP_DIRECTORY";
 const std::string READ_WRITE_DOCUMENTS_PERMISSION = "ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY";
@@ -190,7 +191,7 @@ int32_t ConvertSandboxManagerError(int32_t sandboxManagerErrorCode,
     }
     for (size_t i = 0; i < resultCodes.size(); i++) {
         if (resultCodes[i] != 0) {
-            LOGE("Reason for URI authorization failure");
+            LOGE("Reason for URI authorization failure, errCode: %{public}d", EXTERNAL_EPERM_CODE);
             return EPERM;
         }
     }
@@ -428,7 +429,7 @@ int32_t FilePermission::PersistPermission(const vector<UriPolicyInfo> &uriPolici
     }
 
     if (validPathPolicies.empty()) {
-        LOGE("All paths are invalid (ENOENT)");
+        LOGE("All paths are invalid (ENOENT), errCode: %{public}d", EXTERNAL_EPERM_CODE);
         return EPERM;
     }
 
@@ -527,7 +528,8 @@ int32_t FilePermission::ActivatePermission(const vector<UriPolicyInfo> &uriPolic
     for (size_t i = 0; i < pathPolicies.size(); i++) {
         struct stat st;
         if (lstat(pathPolicies[i].path.c_str(), &st) != 0 && errno == ENOENT) {
-            LOGE("Path does not exist: %{private}s", pathPolicies[i].path.c_str());
+            LOGE("Path does not exist: %{private}s, errCode: %{public}d", pathPolicies[i].path.c_str(),
+                EXTERNAL_EPERM_CODE);
             needDeactivate.push_back(pathPolicies[i]);
             resultCodes[i] = PolicyErrorCode::INVALID_PATH;
             errorCode = EPERM;
