@@ -114,7 +114,7 @@ public:
      * @param bundleName 调用方应用包名
      * @param config 配置内容，为 {"errnoSkipConfig":[...]} 形式的 json 字符串
      * @return 成功返回 ERR_OK；读取失败返回错误码
-     * @note SA 只做透传，经 Want 下发给扩展，解析由扩展完成
+     * @note SA 解析内容并按应用过滤为错误码列表后，经 Want 透传给扩展
      */
     virtual ErrCode GetErrnoSkipConfig(const std::string &bundleName, std::string &config) = 0;
 };

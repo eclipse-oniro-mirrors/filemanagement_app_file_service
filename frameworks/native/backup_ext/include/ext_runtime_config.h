@@ -94,7 +94,7 @@ private:
     ExtRuntimeConfig() = default;
     ~ExtRuntimeConfig() = default;
 
-    // 本类所有配置项共用此读写锁：连接期写入一次，运行期多处并发读取
+    // 所有配置项共用此读写锁
     mutable std::shared_mutex configLock_;
     std::set<int32_t> skipErrno_;
 };

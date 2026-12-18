@@ -2347,7 +2347,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0100, testing::ext::T
     ASSERT_TRUE(extExtension_ != nullptr);
     ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
 
-    // 下发的错误码：命中跳过，不再继续上报
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
         errno = ENOENT;
         return -1;
@@ -2355,7 +2354,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0100, testing::ext::T
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
         ENOENT);
 
-    // 未下发的错误码：不跳过，按打开失败路径上报真实错误码
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
         errno = EIO;
         return -1;
@@ -2378,7 +2376,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0200, testing::ext::T
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_SkipErrno_Test_0200";
     ASSERT_TRUE(extExtension_ != nullptr);
 
-    // 下发 ENOENT 后生效
     ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
         errno = ENOENT;
@@ -2387,7 +2384,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0200, testing::ext::T
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
         ENOENT);
 
-    // 重新下发空列表：ENOENT 不再跳过
     ExtRuntimeConfig::GetInstance().LoadSkipErrno({});
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
         errno = ENOENT;
@@ -2396,7 +2392,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0200, testing::ext::T
     EXPECT_CALL(*serviceMock_, AppFileReadyWithoutFd(_, ENOENT)).WillOnce(Return(0));
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false), 0);
 
-    // 无权限错误码始终跳过
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
         errno = ERR_NO_PERMISSION;
         return -1;
@@ -2425,12 +2420,10 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0100, testing::ext::TestSize.Le
     EXPECT_FALSE(config.IsSkipErrno(ENOTDIR));
     EXPECT_EQ(config.GetSkipErrno().size(), 2);
 
-    // 重新加载时整体替换
     config.LoadSkipErrno({EIO});
     EXPECT_FALSE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(EIO));
 
-    // 清空后不再跳过任何下发项
     config.ClearSkipErrno();
     EXPECT_FALSE(config.IsSkipErrno(EIO));
     EXPECT_TRUE(config.GetSkipErrno().empty());
@@ -2450,7 +2443,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0200, testing::ext::TestSize.Le
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Runtime_Config_0200";
     ExtRuntimeConfig &config = ExtRuntimeConfig::GetInstance();
     config.ClearSkipErrno();
-    // 未加载任何列表时仍跳过无权限错误码
     EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
     EXPECT_FALSE(config.IsSkipErrno(ENOENT));
 
@@ -2477,7 +2469,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0300, testing::ext::TestSize.Le
     ExtRuntimeConfig &config = ExtRuntimeConfig::GetInstance();
     config.ClearSkipErrno();
 
-    // Want 中下发 ENOENT 与 EIO
     AAFwk::Want want;
     std::vector<int> errnoList {ENOENT, EIO};
     want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, errnoList);
@@ -2486,7 +2477,6 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0300, testing::ext::TestSize.Le
     EXPECT_TRUE(config.IsSkipErrno(EIO));
     EXPECT_EQ(config.GetSkipErrno().size(), errnoList.size());
 
-    // Want 未下发该参数：集合被整体清空，默认错误码仍跳过
     AAFwk::Want emptyWant;
     config.InitFromWant(emptyWant);
     EXPECT_TRUE(config.GetSkipErrno().empty());

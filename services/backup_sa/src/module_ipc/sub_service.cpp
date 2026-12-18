@@ -681,11 +681,7 @@ void Service::SetWant(AAFwk::Want &want, const BundleName &bundleName, const BCo
     want.SetParam(BConstants::EXTENSION_BATCH_SIZE_PARA, session_->GetBatchSize(bundleName));
     want.SetParam(BConstants::EXTENSION_RESTORE_SCENE_PARA, session_->GetRestoreScene(bundleName));
     want.SetParam(BConstants::EXTENSION_CALLER_BUNDLE_NAME_PARA, session_->GetSessionCallerName());
-    // 需跳过的错误码随 Want 下发，扩展侧打开文件失败时直接按列表判定
-    std::vector<int> skipErrno = GetSkipErrno(bundleName);
-    if (!skipErrno.empty()) {
-        want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, skipErrno);
-    }
+    want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, GetSkipErrno(bundleName));
 }
 
 std::vector<std::string> Service::GetSupportBackupBundleNames(vector<BJsonEntityCaps::BundleInfo> &backupInfos,
@@ -1973,7 +1969,7 @@ int32_t Service::GetForegroundAccountUserId()
     HILOGI("Current foreground account userId=%{public}d", osAccountId);
     return osAccountId;
 }
- 
+
 std::vector<std::string> Service::GetCurUsrDispBundleName()
 {
     std::vector<std::string> bundleNameList;
@@ -2055,7 +2051,7 @@ ErrCode Service::DoEnhanceMove(const MigrateFileParam &param, int32_t &errCode)
 
     std::vector<FileBackupParam> fileInfos = {fileParam};
     FileBackupResultMsg resultMsg = {};
-    
+
     int32_t moveRet = ERR_OK;
     if (param.isDir) {
         moveRet = enhanceService->MoveDirectory(fileInfos, resultMsg);
