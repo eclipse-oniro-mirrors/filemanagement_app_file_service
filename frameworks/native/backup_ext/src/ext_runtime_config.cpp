@@ -26,14 +26,12 @@ using namespace std;
 
 ExtRuntimeConfig &ExtRuntimeConfig::GetInstance()
 {
-    // 进程级唯一实例，首次调用时构造；析构私有且不清理资源，无需担心退出顺序
     static ExtRuntimeConfig instance;
     return instance;
 }
 
 void ExtRuntimeConfig::InitFromWant(const AAFwk::Want &want)
 {
-    // Want 中未下发该参数时返回空列表，此时仅保留默认的无权限错误码
     LoadSkipErrno(want.GetIntArrayParam(BConstants::EXTENSION_SKIP_ERRNO_PARA));
 }
 

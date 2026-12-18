@@ -30,7 +30,7 @@ namespace OHOS::FileManagement::Backup {
  * @brief 扩展运行期配置
  *
  * 进程级单例，集中保存备份扩展在打开文件失败时需要跳过的错误码。
- * 错误码由 enhanceService 下发、SA 按应用解析后经 Want 透传，备份启动时加载一次，
+ * 错误码由 enhanceService 下发、SA 按应用解析后经 Want 透传，扩展连接时加载一次，
  * 之后扩展内所有打开文件失败的判定（含文件回传与打包 tar）均读取该配置。
  *
  * 无权限错误码（{@link BConstants::ERRNO_NO_PERMISSION}）为原有默认跳过项，
