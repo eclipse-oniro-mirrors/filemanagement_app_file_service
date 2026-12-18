@@ -838,8 +838,14 @@ HWTEST_F(TarFileSubTest, SUB_Tar_File_Packet_Pair_0500, testing::ext::TestSize.L
         reportCbCallCount++;
     };
     FILE *tmpFile = tmpfile();
-    EXPECT_CALL(*funcMock, fopen(_, _)).WillOnce(Return(tmpFile));
+    // 两次 Packet 均需打开分包文件，按可重复返回处理
+    EXPECT_CALL(*funcMock, fopen(_, _)).WillRepeatedly(Return(tmpFile));
     EXPECT_CALL(*funcMock, access(_, _)).WillRepeatedly(Return(0));
+    // 待打包文件打开失败，错误码由 errno 携带
+    EXPECT_CALL(*funcMock, open(_, _)).WillRepeatedly([](const char *, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
     // 下发 ENOENT：打包阶段打开失败同样按配置跳过，不回调上报
     ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
     try {

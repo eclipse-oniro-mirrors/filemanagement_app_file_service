@@ -2355,13 +2355,13 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0100, testing::ext::T
     EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
         ENOENT);
 
-    // 未下发的错误码：不跳过，随后因 proxy 为空返回错误
+    // 未下发的错误码：不跳过，按打开失败路径上报真实错误码
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
         errno = EIO;
         return -1;
     });
-    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("noskip_test", "/tmp", false),
-        static_cast<int32_t>(BError::Codes::EXT_CLIENT_IS_NULL));
+    EXPECT_CALL(*serviceMock_, AppFileReadyWithoutFd(_, EIO)).WillOnce(Return(0));
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("noskip_test", "/tmp", false), 0);
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_SkipErrno_Test_0100";
 }
 
@@ -2393,8 +2393,8 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0200, testing::ext::T
         errno = ENOENT;
         return -1;
     });
-    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
-        static_cast<int32_t>(BError::Codes::EXT_CLIENT_IS_NULL));
+    EXPECT_CALL(*serviceMock_, AppFileReadyWithoutFd(_, ENOENT)).WillOnce(Return(0));
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false), 0);
 
     // 无权限错误码始终跳过
     EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
@@ -2421,7 +2421,8 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0100, testing::ext::TestSize.Le
     config.LoadSkipErrno({ENOENT, EIO});
     EXPECT_TRUE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(EIO));
-    EXPECT_FALSE(config.IsSkipErrno(EACCES));
+    // EACCES 取值 13，属于默认跳过项，此处用其他错误码验证未配置项不跳过
+    EXPECT_FALSE(config.IsSkipErrno(ENOTDIR));
     EXPECT_EQ(config.GetSkipErrno().size(), 2);
 
     // 重新加载时整体替换
