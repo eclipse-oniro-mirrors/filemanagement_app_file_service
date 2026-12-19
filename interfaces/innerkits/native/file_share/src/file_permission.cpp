@@ -51,7 +51,6 @@ const std::string DOWNLOAD_PATH = "/storage/Users/currentUser/Download";
 const std::string DESKTOP_PATH = "/storage/Users/currentUser/Desktop";
 const std::string DOCUMENTS_PATH = "/storage/Users/currentUser/Documents";
 const std::string CURRENTUSER = "currentUser";
-constexpr int32_t EXTERNAL_EPERM_CODE = 13900001;
 const std::string READ_WRITE_DOWNLOAD_PERMISSION = "ohos.permission.READ_WRITE_DOWNLOAD_DIRECTORY";
 const std::string READ_WRITE_DESKTOP_PERMISSION = "ohos.permission.READ_WRITE_DESKTOP_DIRECTORY";
 const std::string READ_WRITE_DOCUMENTS_PERMISSION = "ohos.permission.READ_WRITE_DOCUMENTS_DIRECTORY";
@@ -62,6 +61,7 @@ const std::unordered_map<std::string, std::string> permissionPathMap = {
     {READ_WRITE_DOCUMENTS_PERMISSION, DOCUMENTS_PATH}};
 #ifdef SANDBOX_MANAGER
 namespace {
+constexpr int32_t EXTERNAL_EPERM_CODE = 13900001;
 bool CheckValidUri(const string &uriStr, const string &path, bool checkAccess)
 {
     if (uriStr.find(FILE_SCHEME_PREFIX) != 0) {
