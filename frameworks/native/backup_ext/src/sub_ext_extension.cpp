@@ -905,46 +905,57 @@ void BackupExtExtension::StartOnProcessTimeOutTimer(wptr<BackupExtExtension> obj
             HILOGE("Start Create timeout callback failed, extPtr is empty");
             return;
         }
-        if (extPtr->stopCallJsOnProcess_.load()) {
-            // 会话已结束，忽略迟到的超时回调，避免 AbortPreScan/AppDone 误伤新会话
-            HILOGI("onProcess timeout callback ignored, session finished");
-            return;
-        }
-        bool needTerminate = false;
-        {
-            std::unique_lock<std::mutex> lock(extPtr->onProcessLock_);
-            if (extPtr->onProcessTimeoutCnt_.load() >= BConstants::APP_ON_PROCESS_TIMEOUT_MAX_COUNT ||
-                extPtr->isFirstCallOnProcess_.load()) {
-                HILOGE("The extension invokes the onProcess for more than three times or the first invoking of the "
-                    "onProcess times out, timeoutCnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
-                extPtr->stopCallJsOnProcess_.store(true);
-                extPtr->isFirstCallOnProcess_.store(false);
-                extPtr->isExecAppDone_.store(true);
-                extPtr->onProcessTimeoutCnt_ = 0;
-                extPtr->execOnProcessCon_.notify_one();
-                needTerminate = true;
-            } else {
-                extPtr->onProcessTimeoutCnt_++;
-                extPtr->onProcessTimeout_.store(true);
-            }
-        }
-        if (needTerminate) {
-            if (scenario == BackupRestoreScenario::FULL_BACKUP || scenario == BackupRestoreScenario::FULL_RESTORE) {
-                extPtr->AbortPreScan();
-                extPtr->AppDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
-            } else if (scenario == BackupRestoreScenario::INCREMENTAL_BACKUP ||
-                scenario == BackupRestoreScenario::INCREMENTAL_RESTORE) {
-                extPtr->AppIncrementalDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
-            }
-            return;
-        }
-        HILOGE("Extension onProcess timeout, Increase cnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
+        extPtr->HandleOnProcessTimeout(scenario);
     };
     int timeout = isFirstCallOnProcess_.load() ? BConstants::FIRST_CALL_APP_ON_PROCESS_MAX_TIMEOUT :
                                                  BConstants::APP_ON_PROCESS_MAX_TIMEOUT;
-    uint32_t timerId = onProcessTimeoutTimer_.Register(timeoutCallback, timeout, true);
-    onProcessTimeoutTimerId_ = timerId;
+    onProcessTimeoutTimerId_ = onProcessTimeoutTimer_.Register(timeoutCallback, timeout, true);
     HILOGI("End");
+}
+
+void BackupExtExtension::HandleOnProcessTimeout(BackupRestoreScenario scenario)
+{
+    if (stopCallJsOnProcess_.load()) {
+        // 会话已结束，忽略迟到的超时回调，避免 AbortPreScan/AppDone 误伤新会话
+        HILOGI("onProcess timeout callback ignored, session finished");
+        return;
+    }
+    bool needTerminate = UpdateOnProcessTimeoutState();
+    if (needTerminate) {
+        AbortOnProcessTimeout(scenario);
+        return;
+    }
+    HILOGE("Extension onProcess timeout, Increase cnt:%{public}d", onProcessTimeoutCnt_.load());
+}
+
+bool BackupExtExtension::UpdateOnProcessTimeoutState()
+{
+    std::unique_lock<std::mutex> lock(onProcessLock_);
+    if (onProcessTimeoutCnt_.load() >= BConstants::APP_ON_PROCESS_TIMEOUT_MAX_COUNT ||
+        isFirstCallOnProcess_.load()) {
+        HILOGE("The extension invokes the onProcess for more than three times or the first invoking of the "
+            "onProcess times out, timeoutCnt:%{public}d", onProcessTimeoutCnt_.load());
+        stopCallJsOnProcess_.store(true);
+        isFirstCallOnProcess_.store(false);
+        isExecAppDone_.store(true);
+        onProcessTimeoutCnt_ = 0;
+        execOnProcessCon_.notify_one();
+        return true;
+    }
+    onProcessTimeoutCnt_++;
+    onProcessTimeout_.store(true);
+    return false;
+}
+
+void BackupExtExtension::AbortOnProcessTimeout(BackupRestoreScenario scenario)
+{
+    if (scenario == BackupRestoreScenario::FULL_BACKUP || scenario == BackupRestoreScenario::FULL_RESTORE) {
+        AbortPreScan();
+        AppDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
+    } else if (scenario == BackupRestoreScenario::INCREMENTAL_BACKUP ||
+        scenario == BackupRestoreScenario::INCREMENTAL_RESTORE) {
+        AppIncrementalDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
+    }
 }
 
 void BackupExtExtension::CloseOnProcessTimeOutTimer()

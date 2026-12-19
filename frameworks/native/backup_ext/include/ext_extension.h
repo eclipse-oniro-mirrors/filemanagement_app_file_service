@@ -459,6 +459,10 @@ private:
     void AsyncCallJsOnProcessTask(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario);
     void SyncCallJsOnProcessTask(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario);
     void StartOnProcessTimeOutTimer(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario);
+    void HandleOnProcessTimeout(BackupRestoreScenario scenario);
+    // 更新 onProcess 超时计数与状态，返回是否需要终止当前任务
+    bool UpdateOnProcessTimeoutState();
+    void AbortOnProcessTimeout(BackupRestoreScenario scenario);
     void CloseOnProcessTimeOutTimer();
     void UpdateOnStartTime();
     int32_t GetOnStartTimeCost();
