@@ -448,7 +448,7 @@ vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForIncrement
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosNew.begin(), bundleInfosNew.end(), back_inserter(bundleInfos));
     copy(bundleInfosSA.begin(), bundleInfosSA.end(), back_inserter(bundleInfos));
-    HILOGI("End get bundle infos, bundleInfos size:%{public}zu", bundleInfos.size());
+    HILOGI("End get bundle infos, bundleInfos size: %{public}zu", bundleInfos.size());
     return bundleInfos;
 }
 
