@@ -32,7 +32,7 @@ const string BUNDLE_B = "com.example.b";
 
 // 只让 com.example.a 跳过 errno 2，所有应用跳过 errno 13
 const string VALID_JSON =
-    R"({"errnoSkipConfig":[{"errno":2,"bundleNames":["com.example.a"]},{"errno":13,"bundleNames":[]}]})";
+    R"({"errnoSkipConfig": [{"errno": 2, "bundleNames": ["com.example.a"]}, {"errno": 13, "bundleNames": []}]})";
 } // namespace
 
 class BErrnoSkipConfigTest : public testing::Test {
@@ -85,9 +85,9 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0100, testing::ext::TestSize.
 HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0200, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-begin B_Errno_Skip_Config_0200";
-    const string json = R"({"errnoSkipConfig":[
-        {"errno":2,"bundleNames":["com.example.a"]},
-        {"errno":13,"bundleNames":["com.example.a"]}
+    const string json = R"({"errnoSkipConfig": [
+        {"errno": 2, "bundleNames": ["com.example.a"]},
+        {"errno": 13, "bundleNames": ["com.example.a"]}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(json));
     set<int32_t> skipA = config_.GetSkipErrno(BUNDLE_A);
@@ -110,9 +110,9 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0200, testing::ext::TestSize.
 HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0300, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-begin B_Errno_Skip_Config_0300";
-    const string json = R"({"errnoSkipConfig":[
-        {"errno":2,"bundleNames":["com.example.a"]},
-        {"errno":2,"bundleNames":["com.example.b"]}
+    const string json = R"({"errnoSkipConfig": [
+        {"errno": 2, "bundleNames": ["com.example.a"]},
+        {"errno": 2, "bundleNames": ["com.example.b"]}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(json));
     EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(ENOENT), 1);
@@ -120,9 +120,9 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0300, testing::ext::TestSize.
     EXPECT_EQ(config_.GetSkipErrno("com.example.c").count(ENOENT), 0);
 
     // 同一 errno 再加一个空数组分组，对该 errno 所有应用生效
-    const string jsonAll = R"({"errnoSkipConfig":[
-        {"errno":2,"bundleNames":["com.example.a"]},
-        {"errno":2,"bundleNames":[]}
+    const string jsonAll = R"({"errnoSkipConfig": [
+        {"errno": 2, "bundleNames": ["com.example.a"]},
+        {"errno": 2, "bundleNames": []}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(jsonAll));
     EXPECT_EQ(config_.GetSkipErrno("com.example.c").count(ENOENT), 1);
@@ -147,16 +147,16 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0400, testing::ext::TestSize.
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_A).empty());
 
     // 外层不是数组
-    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig":{"errno":2}})"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig": {"errno": 2}})"));
     // 缺失外层字段
-    EXPECT_FALSE(config_.RefreshFromJson(R"([{"errno":2,"bundleNames":["com.example.a"]}])"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"([{"errno": 2, "bundleNames": ["com.example.a"]}])"));
     // 缺 errno
-    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig":[{"bundleNames":["com.example.a"]}]})"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig": [{"bundleNames": ["com.example.a"]}]})"));
     // 缺 bundleNames
-    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig":[{"errno":2}]})"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig": [{"errno": 2}]})"));
     // errno 非正整数
-    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig":[{"errno":0,"bundleNames":["com.example.a"]}]})"));
-    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig":[{"errno":-1,"bundleNames":["com.example.a"]}]})"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig": [{"errno": 0, "bundleNames": ["com.example.a"]}]})"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig": [{"errno": -1, "bundleNames": ["com.example.a"]}]})"));
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_A).empty());
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-end B_Errno_Skip_Config_0400";
 }
@@ -172,8 +172,8 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0400, testing::ext::TestSize.
 HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0500, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-begin B_Errno_Skip_Config_0500";
-    const string json = R"({"errnoSkipConfig":[
-        {"errno":2,"bundleNames":["com.example.a","","com.example.a",123,null]}
+    const string json = R"({"errnoSkipConfig": [
+        {"errno": 2, "bundleNames": ["com.example.a", "", "com.example.a", 123, null]}
     ]}})";
     ASSERT_TRUE(config_.RefreshFromJson(json));
     EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(ENOENT), 1);
@@ -181,7 +181,7 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0500, testing::ext::TestSize.
 
     // 重新加载后旧配置被替换
     ASSERT_TRUE(config_.RefreshFromJson(
-        R"({"errnoSkipConfig":[{"errno":2,"bundleNames":["com.example.b"]}]})"));
+        R"({"errnoSkipConfig": [{"errno": 2, "bundleNames": ["com.example.b"]}]})"));
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_A).empty());
     EXPECT_EQ(config_.GetSkipErrno(BUNDLE_B).count(ENOENT), 1);
 
@@ -190,6 +190,7 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0500, testing::ext::TestSize.
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_B).empty());
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-end B_Errno_Skip_Config_0500";
 }
+
 /**
  * @tc.number: SUB_B_Errno_Skip_Config_0600
  * @tc.name: B_Errno_Skip_Config_0600
@@ -202,13 +203,13 @@ HWTEST_F(BErrnoSkipConfigTest, B_Errno_Skip_Config_0600, testing::ext::TestSize.
 {
     GTEST_LOG_(INFO) << "BErrnoSkipConfigTest-begin B_Errno_Skip_Config_0600";
     // 分组内只有非法元素：该分组不生效
-    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig":[{"errno":2,"bundleNames":[123,null,""]}]})"));
+    EXPECT_FALSE(config_.RefreshFromJson(R"({"errnoSkipConfig": [{"errno": 2, "bundleNames": [123, null, ""]}]})"));
     EXPECT_TRUE(config_.GetSkipErrno(BUNDLE_A).empty());
 
     // 已有全体生效分组时，后一个全非法分组不影响前一个分组
-    const string json = R"({"errnoSkipConfig":[
-        {"errno":13,"bundleNames":[]},
-        {"errno":13,"bundleNames":[123]}
+    const string json = R"({"errnoSkipConfig": [
+        {"errno": 13, "bundleNames": []},
+        {"errno": 13, "bundleNames": [123]}
     ]}})";
     EXPECT_TRUE(config_.RefreshFromJson(json));
     EXPECT_EQ(config_.GetSkipErrno(BUNDLE_A).count(EACCES), 1);
