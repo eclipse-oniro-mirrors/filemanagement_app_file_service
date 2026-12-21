@@ -97,6 +97,33 @@ vector<string> BJsonEntityExtensionConfig::GetExcludes() const
     return dirs;
 }
 
+vector<string> BJsonEntityExtensionConfig::GetPreBackupIncludes() const
+{
+    if (!obj_ || !obj_.isMember(BConstants::PRE_BACKUP_INCLUDES)) {
+        HILOGD("'preBackupIncludes' field not found");
+        return {};
+    }
+    if (!obj_[BConstants::PRE_BACKUP_INCLUDES].isArray()) {
+        HILOGE("'preBackupIncludes' field must be an array");
+        return {};
+    }
+
+    vector<string> dirs;
+    for (auto &&item : obj_[BConstants::PRE_BACKUP_INCLUDES]) {
+        if (!item.isString() || item.empty()) {
+            HILOGE("Each item of array 'preBackupIncludes' must be of the type string");
+            continue;
+        }
+        string dir = item.asString();
+        if (!BDir::IsFilePathValid(dir)) {
+            HILOGE("Path is forbidden, path: %{public}s", GetAnonyPath(dir).c_str());
+            continue;
+        }
+        dirs.emplace_back(dir);
+    }
+    return dirs;
+}
+
 bool BJsonEntityExtensionConfig::GetAllowToBackupRestore() const
 {
     if (!obj_ || !obj_.isMember("allowToBackupRestore") || !obj_["allowToBackupRestore"].isBool()) {
@@ -217,6 +244,20 @@ bool BJsonEntityExtensionConfig::HasOptionDir() const
         return false;
     }
     return true;
+}
+
+bool BJsonEntityExtensionConfig::HasOptionDirField(const string& sceneId, const string& fileType) const
+{
+    if (!HasOptionDir()) {
+        return false;
+    }
+    for (auto &&item : obj_["optionDir"]) {
+        if (!item.isObject() || !item.isMember("sceneId") || item["sceneId"] != sceneId) {
+            continue;
+        }
+        return item.isMember(fileType);
+    }
+    return false;
 }
 
 vector<string> BJsonEntityExtensionConfig::GetOptionDir(const string& sceneId, const string& fileType) const

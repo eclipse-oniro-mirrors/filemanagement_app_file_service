@@ -1,4 +1,4 @@
-# Copyright (c) 2022-2023 Huawei Device Co., Ltd.
+# Copyright (c) 2022-2026 Huawei Device Co., Ltd.
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
@@ -28,6 +28,8 @@ ohos_shared_library("backup_extension_ability_native") {
 
   sources = [
     "src/backup_helper.cpp",
+    "src/backup_path_utils.cpp",
+    "src/clone_file_info_backup_rdbstore.cpp",
     "src/ext_backup.cpp",
     "src/ext_backup_ani.cpp",
     "src/ext_backup_context.cpp",
@@ -37,11 +39,11 @@ ohos_shared_library("backup_extension_ability_native") {
     "src/ext_backup_loader.cpp",
     "src/ext_extension.cpp",
     "src/installd_un_tar_file.cpp",
+    "src/pre_backup_scan.cpp",
     "src/restore_integrity_check_parallel.cpp",
     "src/sub_ext_extension.cpp",
     "src/tar_file.cpp",
     "src/untar_file.cpp",
-    "src/clone_file_info_backup_rdbstore.cpp",
   ]
 
   defines = [
@@ -54,7 +56,7 @@ ohos_shared_library("backup_extension_ability_native") {
   public_configs = [ "${path_backup}/services/backup_sa:public_idl_config" ]
 
   deps = [
-    "${path_backup}/interfaces/inner_api/native/backup_kit_inner:backup_kit_inner",
+    "${path_backup}/interfaces/inner_api/native/backup_kit_inner",
     "${path_backup}/interfaces/innerkits/native:sandbox_helper_native",
     "${path_backup}/services/backup_sa:backup_extension_stub_idl",
     "${path_backup}/utils:backup_utils",
@@ -72,8 +74,8 @@ ohos_shared_library("backup_extension_ability_native") {
     "ability_runtime:runtime",
     "access_token:libaccesstoken_sdk",
     "bundle_framework:appexecfwk_core",
-    "c_utils:utils",
     "cJSON:cjson",
+    "c_utils:utils",
     "hilog:libhilog",
     "hitrace:hitrace_meter",
     "ipc:ipc_core",

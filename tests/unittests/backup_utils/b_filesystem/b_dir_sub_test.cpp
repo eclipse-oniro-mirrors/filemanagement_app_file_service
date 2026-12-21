@@ -15,6 +15,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -543,5 +544,85 @@ HWTEST_F(BDirSubTest, B_DIR_ScanAllDirs_003, testing::ext::TestSize.Level1)
     auto [ret1, bigSize1, smallSize1] = BDir::ScanAllDirs(includes, compatIncludes, excludes);
     EXPECT_EQ(ret1, 0);
     GTEST_LOG_(INFO) << "BDirTest-end B_DIR_ScanAllDirs_003";
+}
+
+/**
+ * @tc.number: B_DIR_PatternOverlap_001
+ * @tc.name: B_DIR_PatternOverlap_001
+ * @tc.desc: 测试 GetPatternRoot 与 IsDirOverlapped
+ * @tc.size: SMALL
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(BDirSubTest, B_DIR_PatternOverlap_001, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "BDirSubTest-begin B_DIR_PatternOverlap_001";
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a/*"), "/data/a");
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a"), "/data/a");
+    EXPECT_EQ(BDir::GetPatternRoot("a/*"), "a");
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a/*/b"), "/data/a");
+
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/a", "/data/a"));
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/a", "/data/a/b"));
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/a/b", "/data/a"));
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/a/*", "/data/a/b"));
+    EXPECT_FALSE(BDir::IsDirOverlapped("/data/a", "/data/b"));
+    EXPECT_FALSE(BDir::IsDirOverlapped("/data/a", "/data/ab"));
+    GTEST_LOG_(INFO) << "BDirSubTest-end B_DIR_PatternOverlap_001";
+}
+
+/**
+ * @tc.number: B_DIR_PatternOverlap_002
+ * @tc.name: B_DIR_PatternOverlap_002
+ * @tc.desc: 测试通配符根提取与字面 ?/[ 处理（通配符仅支持 *）
+ * @tc.size: SMALL
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(BDirSubTest, B_DIR_PatternOverlap_002, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "BDirSubTest-begin B_DIR_PatternOverlap_002";
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a/*/b"), "/data/a");
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a/b*"), "/data/a");
+    EXPECT_EQ(BDir::GetPatternRoot("/data/*.txt"), "/data");
+    EXPECT_EQ(BDir::GetPatternRoot(""), "");
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a/[abc]"), "/data/a/[abc]");
+    EXPECT_EQ(BDir::GetPatternRoot("/data/a/?.txt"), "/data/a/?.txt");
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/*/files", "/data/com/files"));
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/a/b*", "/data/a/bc"));
+    EXPECT_TRUE(BDir::IsDirOverlapped("/data/media/*", "/data/media/photo"));
+    EXPECT_FALSE(BDir::IsDirOverlapped("/data/media/*", "/data/other"));
+    EXPECT_FALSE(BDir::IsDirOverlapped("", "/data/a"));
+    GTEST_LOG_(INFO) << "BDirSubTest-end B_DIR_PatternOverlap_002";
+}
+
+/**
+ * @tc.number: B_DIR_SkipDirs_001
+ * @tc.name: B_DIR_SkipDirs_001
+ * @tc.desc: 阶段2扫描跳过预扫描已覆盖的目录子树
+ * @tc.size: SMALL
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(BDirSubTest, B_DIR_SkipDirs_001, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "BDirSubTest-begin B_DIR_SkipDirs_001";
+    const string root = "/tmp/bdir_skip_ut";
+    const string child = root + "/child";
+    mkdir(root.c_str(), S_IRWXU);
+    mkdir(child.c_str(), S_IRWXU);
+    std::ofstream(child + "/f.txt") << "x";
+    ScanFileSingleton::GetInstance().ResetQueueState();
+    AdvancedScanOption option;
+    option.skipDirs = {child + "/"};
+    set<string> includes = {root};
+    auto [ret, bigSize, smallSize] = BDir::ScanAllDirs(includes, {}, {}, option);
+    EXPECT_EQ(ret, 0);
+    EXPECT_TRUE(ScanFileSingleton::GetInstance().GetAllSmallFiles().empty());
+    unlink((child + "/f.txt").c_str());
+    rmdir(child.c_str());
+    rmdir(root.c_str());
+    ScanFileSingleton::GetInstance().ResetQueueState();
+    GTEST_LOG_(INFO) << "BDirSubTest-end B_DIR_SkipDirs_001";
 }
 } // namespace OHOS::FileManagement::Backup

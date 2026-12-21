@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -1310,7 +1310,7 @@ void Service::DeleteDisConfigFile()
     }
 }
 
-void Service::SessionDeactive()
+void Service::SessionDeactive(bool isClientDied)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     try {
@@ -1321,6 +1321,10 @@ void Service::SessionDeactive()
         if (session_ == nullptr) {
             HILOGE("Session deactive error, session is empty");
             return;
+        }
+        if (isClientDied) {
+            // 客户端死亡：主动断开扩展连接，让扩展侧 ExtClear 停止预扫描/上报消费者与定时器
+            session_->DisconnectAllExtensions();
         }
         ErrCode ret = BError(BError::Codes::OK);
         BroadCastRestore(BConstants::BROADCAST_RELEASE_BUNDLES, BConstants::BROADCAST_RESTORE_END);

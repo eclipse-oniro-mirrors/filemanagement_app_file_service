@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,15 +17,18 @@
 #define OHOS_FILEMGMT_BACKUP_BACKUP_EXT_EXTENSION_H
 
 #include <chrono>
-#include <memory>
-#include <shared_mutex>
-#include <string>
-#include <vector>
-#include <tuple>
-#include <unordered_set>
+#include <condition_variable>
 #include <cstdint>
 #include <fcntl.h>
 #include <functional>
+#include <memory>
+#include <shared_mutex>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 #include <sys/stat.h>
 
@@ -41,6 +44,7 @@
 #include "extension_stub.h"
 #include "service_common.h"
 #include "iservice.h"
+#include "pre_scan_state.h"
 #include "tar_file.h"
 #include "thread_pool.h"
 #include "timer.h"
@@ -150,6 +154,23 @@ public:
     }
     ~BackupExtExtension()
     {
+        // 兜底：异常会话（如客户端死亡未通知）下先停止预上报消费者，避免线程池 Stop 时 join 卡死；
+        // 消费者每 100ms 重检等待条件，置位后无需额外唤醒文件等待
+        preScanReportStop_.store(true);
+        {
+            std::lock_guard<std::mutex> lock(startSendMutex_);
+            sendRateAbort_.store(true);
+        }
+        startSendFdRateCon_.notify_all();
+        // 兜底：中止预扫描，避免析构时 threadPool_ 的备份任务还卡在 WaitForPreScanDone（最长 60s）
+        std::shared_ptr<PreScanState> preScanState;
+        {
+            std::lock_guard<std::mutex> lock(preScanStateMutex_);
+            preScanState = preScanState_;
+        }
+        if (preScanState != nullptr) {
+            (void)preScanState->RequestAbort();
+        }
         onProcessTimeoutTimer_.Shutdown();
         threadPool_.Stop();
         onProcessTaskPool_.Stop();
@@ -232,13 +253,30 @@ private:
 
     /**
      * @brief Executing Backup Tasks Asynchronously
-     *
-     * @param extAction action
-     *
-     * @param config user configure
      */
     void AsyncTaskBackup(const std::string config);
+    // ---- 备份会话隔离：上一会话的预扫描线程/状态/上报任务必须先结束 ----
+    bool WaitForPreviousSession();                  // false 表示隔离超时，调用方应拒绝新会话
+    void FinishBackupSession();
 
+    // ---- 预扫描：onBackup 期间并行扫描 preBackupIncludes ----
+    std::vector<std::string> ResolvePreBackupIncludesScanRoots();  // 配置校验、展开与剪枝根计算
+    void TryStartPreScan();                                        // 非数据克隆/无有效根时直接返回
+    void StartPreScanTask(const std::vector<std::string> &preScanRoots);
+    void RunPreScan(const std::shared_ptr<PreScanState> &preScanState,
+                    const std::vector<std::string> &preScanRoots);
+    std::shared_ptr<PreScanState> GetPreScanState();
+    void SetPreScanState(const std::shared_ptr<PreScanState> &newState);
+    PreScanResult WaitForPreScanDone(const std::shared_ptr<PreScanState> &state = nullptr);
+    void AbortPreScan(const std::shared_ptr<PreScanState> &state = nullptr);  // 唤醒等待方，当前根扫完后线程退出
+
+    // ---- 预扫描提前上报：专用消费者只上报，AppDone/DoClear 仍由原上报线程负责 ----
+    void SchedulePreScanReport();
+    void RunPreScanReportTask();
+    void StopPreScanReport();  // 阶段2上报任务开始前通知预上报消费者退出
+    void ReportPreScanFile(const std::shared_ptr<IFileInfo> &fileInfo, int &fdNum);
+    void ReportPreScanBatch(std::vector<std::shared_ptr<IFileInfo>> &batchFiles);
+    int AppendPreScanReportedFiles(std::vector<std::shared_ptr<IFileInfo>> &allFiles, bool supportWithoutTar);
     void ExtractTarFiles(const std::set<std::string> &fileSet,
         const std::vector<ExtManageInfo> &extManageInfo, int &ret);
 
@@ -305,7 +343,8 @@ private:
     void WaitToSendFd(std::chrono::system_clock::time_point &startTime, int &fdSendNum);
     void RefreshTimeInfo(std::chrono::system_clock::time_point &startTime, int &fdSendNum);
     void IncrementalPacket(const vector<struct ReportFileInfo> &infos, TarMap &tar, sptr<IService> proxy);
-    void DoPacket();
+    ErrCode DoPacket();
+    ErrCode DoPacketNormalSmallFiles();
     void DoPacketOnce(const std::vector<std::shared_ptr<ISmallFileInfo>> &packFiles, const string &path,
         std::function<void(std::string, int)> reportCb, uint64_t &totalTarSpend);
     void CheckTmpDirFileInfos(bool isSpecialVersion = false);
@@ -350,10 +389,10 @@ private:
      *
      * @param usrConfig usrConfig
      * @param totalSize totalSize
-     * @param bigFileInfo bigFileInfo
-     * @param smallFiles smallFiles info
+     * @param preScan 预扫描产物（根需剪除，字节数需并入总量）
      */
-    ErrCode ScanAllDirs(const BJsonEntityExtensionConfig &usrConfig, int64_t &totalSize);
+    ErrCode ScanAllDirs(const BJsonEntityExtensionConfig &usrConfig, int64_t &totalSize,
+                        const PreScanResult &preScan = PreScanResult {});
 
     /**
      * @brief get increCallbackEx for execute onRestore with string param
@@ -392,6 +431,8 @@ private:
     std::function<void(ErrCode, const std::string)> IncOnBackupCallback(wptr<BackupExtExtension> obj);
 
     std::function<void(ErrCode, const std::string)> OnBackupExCallback(wptr<BackupExtExtension> obj);
+    static void OnBackupExCallbackCore(
+        wptr<BackupExtExtension> obj, ErrCode errCode, const std::string &backupExRetInfo);
     std::function<void(ErrCode, const std::string)> OnBackupCallback(wptr<BackupExtExtension> obj);
 
     void HandleSpecialVersionRestore();
@@ -418,6 +459,10 @@ private:
     void AsyncCallJsOnProcessTask(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario);
     void SyncCallJsOnProcessTask(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario);
     void StartOnProcessTimeOutTimer(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario);
+    void HandleOnProcessTimeout(BackupRestoreScenario scenario);
+    // 更新 onProcess 超时计数与状态，返回是否需要终止当前任务
+    bool UpdateOnProcessTimeoutState();
+    void AbortOnProcessTimeout(BackupRestoreScenario scenario);
     void CloseOnProcessTimeOutTimer();
     void UpdateOnStartTime();
     int32_t GetOnStartTimeCost();
@@ -460,9 +505,13 @@ private:
     void DoBackupStart();
     void DoBackupEnd();
     void UpdateTarStat(uint64_t tarFileSize);
-    void ScanAllDirsTask(const string &config);
+    void ScanAllDirsTask(const string &config, const PreScanResult &preScan);
     void AsyncDoBackup();
     void DoBackupTask();
+    int ReportBackupFile(const std::shared_ptr<IFileInfo> &fileInfo, bool supportWithoutTar, int &fdNum,
+        std::vector<std::shared_ptr<IFileInfo>> &allFiles, std::vector<std::shared_ptr<IFileInfo>> &tmpFiles);
+    void FlushBackupBatch(bool supportWithoutTar, std::vector<std::shared_ptr<IFileInfo>> &allFiles,
+        std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret);
     int DoBackupTaskCore(std::vector<std::shared_ptr<IFileInfo>> &allFiles);
 
     void HandleExtDisconnect(bool isAppResultReport, ErrCode errCode);
@@ -470,7 +519,8 @@ private:
     void HandleExtOnRelease(bool isAppResultReport, ErrCode errCode);
     std::function<void(ErrCode, const std::string)> OnReleaseCallback(wptr<BackupExtExtension> obj);
     std::function<void(ErrCode, const std::string)> GetComInfoCallback(wptr<BackupExtExtension> obj);
-    void GetScanDirList(vector<string> &pathInclude, string type, const BJsonEntityExtensionConfig &usrConfig);
+    void GetScanDirList(vector<string> &pathInclude, string type, const BJsonEntityExtensionConfig &usrConfig,
+        bool skipAncoFileList = false);
     // 1.返回兼容性路径列表 2.从原路径列表中剔除兼容性路径
     set<string> DivideIncludesByCompatInfo(vector<string> &pathInclude,
         const BJsonEntityExtensionConfig &usrConfig);
@@ -507,10 +557,9 @@ private:
         const std::vector<StatInfo> &ancoStats);
     bool InitManageJsonFd();
     void CloseManageJsonFd();
-    void DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>>& tmpFiles, int &ret, bool isSupportWithoutTar);
-    void AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret,
-                                 bool isSupportWithoutTar);
-    void AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, int &ret, bool isSupportWithoutTar);
+    void DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>>& tmpFiles, bool isSupportWithoutTar);
+    void AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, bool isSupportWithoutTar);
+    void AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, bool isSupportWithoutTar);
     void WaitforFdAppendComplete(std::vector<std::shared_ptr<IFileInfo>> &files);
     std::string FileInfoToString(std::shared_ptr<IFileInfo> fileInfo);
     std::shared_mutex lock_;
@@ -550,6 +599,20 @@ private:
     std::atomic<bool> isExecAppDone_ {false};
     OHOS::ThreadPool reportOnProcessRetPool_;
     OHOS::ThreadPool doBackupPool_;
+    // ---- 预扫描：会话状态与提前上报 ----
+    std::mutex preScanStateMutex_;
+    std::shared_ptr<PreScanState> preScanState_;
+    std::mutex preScanReportedMutex_;
+    std::vector<std::shared_ptr<IFileInfo>> preScanReportedFiles_;
+    std::atomic<int> preScanReportError_ {0};
+    std::atomic<bool> preScanReportStop_ {false};
+
+    // ---- 备份会话隔离 ----
+    std::mutex backupSessionMutex_;
+    std::condition_variable backupSessionCv_;
+    bool backupSessionActive_ = false;
+    std::atomic<bool> isAppDoneCalled_ {false};
+    std::atomic<bool> sendRateAbort_ {false};
 
     std::mutex reportHashLock_;
     std::map<std::string, std::string> reportHashSrcPathMap_;
@@ -581,6 +644,7 @@ private:
     UniqueFd manageJsonFd_;
     std::mutex manageJsonFdLock_;
     std::atomic<size_t> pendingAppendCount_ { 0 };
+    std::atomic<int> appendManageJsonError_ {0};
     std::atomic<bool> isFirstWrite_ {true};
     bool cachedRestoreToRootDir_ = false;
     std::once_flag restoreToRootDirOnceFlag_;

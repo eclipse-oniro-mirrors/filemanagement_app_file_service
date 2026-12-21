@@ -1,4 +1,4 @@
-/*
+/**
  * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -173,7 +173,12 @@ void BackupExtExtension::WaitToSendFd(std::chrono::system_clock::time_point &sta
 {
     HILOGD("WaitToSendFd Begin");
     std::unique_lock<std::mutex> lock(startSendMutex_);
-    startSendFdRateCon_.wait(lock, [this] { return sendRate_ > 0; });
+    // 等待发送速率可用（0 表示调用方暂停），会话中止时由 AbortPreScan 置位并唤醒，避免永久阻塞
+    startSendFdRateCon_.wait(lock, [this] { return sendRate_ > 0 || sendRateAbort_.load(); });
+    if (sendRateAbort_.load()) {
+        HILOGI("send rate wait aborted, skip rate limit, bundle name:%{public}s", bundleName_.c_str());
+        return;
+    }
     if (fdSendNum >= sendRate_) {
         HILOGI("current time fd num is max rate, bundle name:%{public}s, rate:%{public}d", bundleName_.c_str(),
             sendRate_);
@@ -221,18 +226,18 @@ void BackupExtExtension::SetSupportWithoutTar(bool isSupportWithoutTar)
     isSupportWithoutTar_ = isSupportWithoutTar;
     HILOGI("set support without tar:%{public}d", isSupportWithoutTar);
 }
- 
+
 bool BackupExtExtension::GetSupportWithoutTar() const
 {
     return isSupportWithoutTar_;
 }
- 
+
 void BackupExtExtension::SetBatchSize(int32_t batchSize)
 {
     batchSize_ = batchSize;
     HILOGI("set batchSize:%{public}d", batchSize);
 }
- 
+
 int32_t BackupExtExtension::GetBatchSize() const
 {
     return batchSize_;
@@ -595,6 +600,7 @@ std::function<void(ErrCode, const std::string)> BackupExtExtension::OnBackupCall
             return;
         }
         HILOGE("Call extension onBackup failed, errInfo = %{public}s", errMsg.c_str());
+        extensionPtr->AbortPreScan();
         if (!errMsg.empty()) {
             std::string errInfo;
             BJsonUtil::BuildExtensionErrInfo(errInfo, errCode, errMsg);
@@ -609,54 +615,60 @@ std::function<void(ErrCode, const std::string)> BackupExtExtension::OnBackupExCa
 {
     HILOGI("Begin get HandleFullBackupCallbackEx");
     return [obj](ErrCode errCode, const std::string backupExRetInfo) {
-        HILOGI("begin call backup");
-        auto extensionPtr = obj.promote();
-        if (extensionPtr == nullptr) {
-            HILOGE("Ext extension handle have been released");
-            return;
-        }
-        extensionPtr->OnBackupExFinish();
-        if (extensionPtr->extension_ == nullptr) {
-            HILOGE("Extension handle have been released");
-            return;
-        }
-        if (extensionPtr->isExecAppDone_.load()) {
-            HILOGE("Appdone has been executed for the current application");
-            return;
-        }
-        extensionPtr->extension_->InvokeAppExtMethod(errCode, backupExRetInfo);
-        if (errCode == ERR_OK) {
-            if (backupExRetInfo.size()) {
-                auto spendTime = extensionPtr->GetOnStartTimeCost();
-                if (spendTime >= BConstants::MAX_TIME_COST) {
-                    AppRadar::Info info(extensionPtr->bundleName_, "", string("\"spend_time\":\" ").
-                        append(to_string(spendTime)).append(string("ms\"")));
-                    AppRadar::GetInstance().RecordBackupFuncRes(info, "BackupExtExtension::OnBackupExCallback",
-                        AppRadar::GetInstance().GetUserId(), BizStageBackup::BIZ_STAGE_ON_BACKUP,
-                        static_cast<int32_t>(ERR_OK));
-                }
-                HILOGI("Will notify backup result report");
-                extensionPtr->FinishOnProcessTask();
-                BJsonCachedEntity<BJsonEntityOnBackupExRet> cachedEntity(backupExRetInfo);
-                auto entity = cachedEntity.Structuralize();
-                extensionPtr->compatibleDirs_ = entity.GetCompatibleDirs();
-                HILOGI("compatibleDirs size=%{public}zu", extensionPtr->compatibleDirs_.size());
-                extensionPtr->dbPath_ = entity.GetStringValue("path");
-                extensionPtr->AsyncTaskBackup(extensionPtr->extension_->GetUsrConfig());
-                extensionPtr->AppResultReport(backupExRetInfo, BackupRestoreScenario::FULL_BACKUP);
-            }
-            return;
-        }
-        HILOGE("Call extension onBackupEx failed, errInfo = %{public}s", backupExRetInfo.c_str());
-        extensionPtr->FinishOnProcessTask();
-        if (!backupExRetInfo.empty()) {
-            std::string errInfo;
-            BJsonUtil::BuildExtensionErrInfo(errInfo, errCode, backupExRetInfo);
-            extensionPtr->AppResultReport(errInfo, BackupRestoreScenario::FULL_BACKUP, errCode);
-        }
-        extensionPtr->AppDone(errCode);
-        extensionPtr->DoClear();
+        OnBackupExCallbackCore(obj, errCode, backupExRetInfo);
     };
+}
+
+void BackupExtExtension::OnBackupExCallbackCore(
+    wptr<BackupExtExtension> obj, ErrCode errCode, const std::string &backupExRetInfo)
+{
+    auto extensionPtr = obj.promote();
+    if (extensionPtr == nullptr) {
+        HILOGE("Ext extension handle have been released");
+        return;
+    }
+    extensionPtr->OnBackupExFinish();
+    if (extensionPtr->extension_ == nullptr) {
+        HILOGE("Extension handle have been released");
+        return;
+    }
+    if (extensionPtr->isExecAppDone_.load()) {
+        HILOGE("Appdone has been executed for the current application");
+        return;
+    }
+    extensionPtr->extension_->InvokeAppExtMethod(errCode, backupExRetInfo);
+    if (errCode == ERR_OK) {
+        if (backupExRetInfo.size()) {
+            auto spendTime = extensionPtr->GetOnStartTimeCost();
+            if (spendTime >= BConstants::MAX_TIME_COST) {
+                AppRadar::Info info(extensionPtr->bundleName_, "", string("\"spend_time\":\" ").
+                    append(to_string(spendTime)).append(string("ms\"")));
+                AppRadar::GetInstance().RecordBackupFuncRes(info, "BackupExtExtension::OnBackupExCallback",
+                    AppRadar::GetInstance().GetUserId(), BizStageBackup::BIZ_STAGE_ON_BACKUP,
+                    static_cast<int32_t>(ERR_OK));
+            }
+            HILOGI("Will notify backup result report");
+            extensionPtr->FinishOnProcessTask();
+            BJsonCachedEntity<BJsonEntityOnBackupExRet> cachedEntity(backupExRetInfo);
+            auto entity = cachedEntity.Structuralize();
+            extensionPtr->compatibleDirs_ = entity.GetCompatibleDirs();
+            HILOGI("compatibleDirs size=%{public}zu", extensionPtr->compatibleDirs_.size());
+            extensionPtr->dbPath_ = entity.GetStringValue("path");
+            extensionPtr->AsyncTaskBackup(extensionPtr->extension_->GetUsrConfig());
+            extensionPtr->AppResultReport(backupExRetInfo, BackupRestoreScenario::FULL_BACKUP);
+        }
+        return;
+    }
+    HILOGE("Call extension onBackupEx failed, errInfo = %{public}s", backupExRetInfo.c_str());
+    extensionPtr->AbortPreScan();
+    extensionPtr->FinishOnProcessTask();
+    if (!backupExRetInfo.empty()) {
+        std::string errInfo;
+        BJsonUtil::BuildExtensionErrInfo(errInfo, errCode, backupExRetInfo);
+        extensionPtr->AppResultReport(errInfo, BackupRestoreScenario::FULL_BACKUP, errCode);
+    }
+    extensionPtr->AppDone(errCode);
+    extensionPtr->DoClear();
 }
 
 std::function<void(ErrCode, const std::string)> BackupExtExtension::IncOnBackupCallback(wptr<BackupExtExtension> obj)
@@ -753,6 +765,8 @@ void BackupExtExtension::ReportAppProcessInfo(const std::string processInfo, Bac
 ErrCode BackupExtExtension::StartOnProcessTaskThread(wptr<BackupExtExtension> obj, BackupRestoreScenario scenario)
 {
     HILOGI("Begin Create onProcess Task Thread");
+    // 会话复用时复位上一会话的停止标志，否则 onProcess 定时器与回调不再启动
+    stopCallJsOnProcess_.store(false);
     onProcessTimeoutTimer_.Setup();
     isFirstCallOnProcess_.store(true);
     StartOnProcessTimeOutTimer(obj, scenario);
@@ -891,40 +905,57 @@ void BackupExtExtension::StartOnProcessTimeOutTimer(wptr<BackupExtExtension> obj
             HILOGE("Start Create timeout callback failed, extPtr is empty");
             return;
         }
-        bool needTerminate = false;
-        {
-            std::unique_lock<std::mutex> lock(extPtr->onProcessLock_);
-            if (extPtr->onProcessTimeoutCnt_.load() >= BConstants::APP_ON_PROCESS_TIMEOUT_MAX_COUNT ||
-                extPtr->isFirstCallOnProcess_.load()) {
-                HILOGE("The extension invokes the onProcess for more than three times or the first invoking of the "
-                    "onProcess times out, timeoutCnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
-                extPtr->stopCallJsOnProcess_.store(true);
-                extPtr->isFirstCallOnProcess_.store(false);
-                extPtr->isExecAppDone_.store(true);
-                extPtr->onProcessTimeoutCnt_ = 0;
-                extPtr->execOnProcessCon_.notify_one();
-                needTerminate = true;
-            } else {
-                extPtr->onProcessTimeoutCnt_++;
-                extPtr->onProcessTimeout_.store(true);
-            }
-        }
-        if (needTerminate) {
-            if (scenario == BackupRestoreScenario::FULL_BACKUP || scenario == BackupRestoreScenario::FULL_RESTORE) {
-                extPtr->AppDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
-            } else if (scenario == BackupRestoreScenario::INCREMENTAL_BACKUP ||
-                scenario == BackupRestoreScenario::INCREMENTAL_RESTORE) {
-                extPtr->AppIncrementalDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
-            }
-            return;
-        }
-        HILOGE("Extension onProcess timeout, Increase cnt:%{public}d", extPtr->onProcessTimeoutCnt_.load());
+        extPtr->HandleOnProcessTimeout(scenario);
     };
     int timeout = isFirstCallOnProcess_.load() ? BConstants::FIRST_CALL_APP_ON_PROCESS_MAX_TIMEOUT :
                                                  BConstants::APP_ON_PROCESS_MAX_TIMEOUT;
-    uint32_t timerId = onProcessTimeoutTimer_.Register(timeoutCallback, timeout, true);
-    onProcessTimeoutTimerId_ = timerId;
+    onProcessTimeoutTimerId_ = onProcessTimeoutTimer_.Register(timeoutCallback, timeout, true);
     HILOGI("End");
+}
+
+void BackupExtExtension::HandleOnProcessTimeout(BackupRestoreScenario scenario)
+{
+    if (stopCallJsOnProcess_.load()) {
+        // 会话已结束，忽略迟到的超时回调，避免 AbortPreScan/AppDone 误伤新会话
+        HILOGI("onProcess timeout callback ignored, session finished");
+        return;
+    }
+    bool needTerminate = UpdateOnProcessTimeoutState();
+    if (needTerminate) {
+        AbortOnProcessTimeout(scenario);
+        return;
+    }
+    HILOGE("Extension onProcess timeout, Increase cnt:%{public}d", onProcessTimeoutCnt_.load());
+}
+
+bool BackupExtExtension::UpdateOnProcessTimeoutState()
+{
+    std::unique_lock<std::mutex> lock(onProcessLock_);
+    if (onProcessTimeoutCnt_.load() >= BConstants::APP_ON_PROCESS_TIMEOUT_MAX_COUNT ||
+        isFirstCallOnProcess_.load()) {
+        HILOGE("The extension invokes the onProcess for more than three times or the first invoking of the "
+            "onProcess times out, timeoutCnt:%{public}d", onProcessTimeoutCnt_.load());
+        stopCallJsOnProcess_.store(true);
+        isFirstCallOnProcess_.store(false);
+        isExecAppDone_.store(true);
+        onProcessTimeoutCnt_ = 0;
+        execOnProcessCon_.notify_one();
+        return true;
+    }
+    onProcessTimeoutCnt_++;
+    onProcessTimeout_.store(true);
+    return false;
+}
+
+void BackupExtExtension::AbortOnProcessTimeout(BackupRestoreScenario scenario)
+{
+    if (scenario == BackupRestoreScenario::FULL_BACKUP || scenario == BackupRestoreScenario::FULL_RESTORE) {
+        AbortPreScan();
+        AppDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
+    } else if (scenario == BackupRestoreScenario::INCREMENTAL_BACKUP ||
+        scenario == BackupRestoreScenario::INCREMENTAL_RESTORE) {
+        AppIncrementalDone(BError(BError::Codes::EXT_ABILITY_TIMEOUT));
+    }
 }
 
 void BackupExtExtension::CloseOnProcessTimeOutTimer()
@@ -965,14 +996,16 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         HILOGE("Failed to get extension.");
         return BError(BError::Codes::EXT_INVAL_ARG, "extension getBackupInfo exception").GetCode();
     }
-    auto callBackup = [ptr](ErrCode errCode, const std::string result) {
-        if (ptr == nullptr) {
+    // 回调可能被扩展长期保存，捕获 wptr 避免与 extension_ 形成引用环导致对象析构不掉
+    auto callBackup = [obj](ErrCode errCode, const std::string result) {
+        auto extensionPtr = obj.promote();
+        if (extensionPtr == nullptr) {
             HILOGE("Failed to get ext extension.");
             return;
         }
         HILOGI("GetBackupInfo callBackup start. errCode = %{public}d, result = %{public}s", errCode, result.c_str());
         if (errCode == ERR_OK) {
-            ptr->backupInfo_ = result;
+            extensionPtr->backupInfo_ = result;
         }
     };
     auto ret = ptr->extension_->GetBackupInfo(callBackup);
@@ -992,14 +1025,17 @@ ErrCode BackupExtExtension::UpdateFdSendRate(const std::string &bundleName, int3
     try {
         HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
         VerifyCaller();
+        // 与 WaitToSendFd 使用同一把锁读写 sendRate_，并在锁内通知，避免数据竞争与丢失唤醒
+        std::lock_guard<std::mutex> lock(startSendMutex_);
+        HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
         bundleName_ = bundleName;
         sendRate_ = sendRate;
         if (sendRate > 0) {
             appStatistic_->UpdateSendRateZeroSpend();
-            startSendFdRateCon_.notify_one();
         } else {
             appStatistic_->sendRateZeroStart_ = TimeUtils::GetTimeUS();
         }
+        startSendFdRateCon_.notify_all();
         return ERR_OK;
     } catch (...) {
         HILOGE("Failed to UpdateFdSendRate");
@@ -1788,16 +1824,13 @@ void BackupExtExtension::RmBigFileReportForSpecialCloneCloud(const std::string &
     reportHashSrcPathMap_.erase(iter);
 }
 
-void BackupExtExtension::ScanAllDirsTask(const string &config)
+void BackupExtExtension::ScanAllDirsTask(const string &config, const PreScanResult &preScan)
 {
-    if (!StopExtTimer()) {
-        throw BError(BError::Codes::EXT_TIMER_ERROR, "Failed to stop extTimer");
-    }
     int64_t totalSize = 0;
     BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity(config);
     auto cache = cachedEntity.Structuralize();
     DoBackupStart();
-    int32_t err = ScanAllDirs(cache, totalSize);
+    int32_t err = ScanAllDirs(cache, totalSize, preScan);
     if (err != ERR_OK) {
         throw BError(BError::Codes::EXT_INVAL_ARG, "Failed to mkdir");
     }
@@ -1814,11 +1847,25 @@ void BackupExtExtension::ScanAllDirsTask(const string &config)
 
 void BackupExtExtension::AsyncDoBackup()
 {
+    // 预扫描结束到阶段2上报开始之间由预上报消费者继续上报；DoBackupTask 开始前通知其退出，
+    // 消费者退出后由同池排队的 DoBackupTask 接管队列，避免上报空窗
+    StopPreScanReport();
     auto dobackupTask = [obj {wptr<BackupExtExtension>(this)}]() {
         auto ptr = obj.promote();
-        BExcepUltils::BAssert(ptr, BError::Codes::EXT_BROKEN_FRAMEWORK, "Ext extension handle have been released");
-        ptr->DoBackupTask();
-        ptr->DoClear();
+        if (ptr == nullptr) {
+            HILOGE("AsyncDoBackup: Ext extension handle have been released");
+            return;
+        }
+        // 预上报消费者已退出（同池串行），恢复阶段2上报的限速
+        ptr->sendRateAbort_.store(false);
+        try {
+            ptr->DoBackupTask();
+            ptr->DoClear();
+        } catch (...) {
+            HILOGE("AsyncDoBackup: failed to do backup task");
+            // 保证会话状态收尾，避免下一次备份在 WaitForPreviousSession 永久等待
+            ptr->AppDone(BError(BError::Codes::EXT_INVAL_ARG).GetCode());
+        }
     };
     doBackupPool_.AddTask([dobackupTask = std::move(dobackupTask)]() {
         try {
@@ -1841,6 +1888,53 @@ ErrCode BackupExtExtension::ReportBatchFiles(std::vector<std::shared_ptr<IFileIn
     return ERR_OK;
 }
 
+int BackupExtExtension::ReportBackupFile(const std::shared_ptr<IFileInfo> &fileInfo,
+                                         bool supportWithoutTar,
+                                         int &fdNum,
+                                         std::vector<std::shared_ptr<IFileInfo>> &allFiles,
+                                         std::vector<std::shared_ptr<IFileInfo>> &tmpFiles)
+{
+    if (supportWithoutTar && !fileInfo->isAncoFile_) {
+        tmpFiles.push_back(fileInfo);
+        int ret = ERR_OK;
+        if (tmpFiles.size() == static_cast<size_t>(GetBatchSize())) {
+            FlushBackupBatch(supportWithoutTar, allFiles, tmpFiles, ret);
+        }
+        fdNum++;
+        return ret;
+    }
+
+    ErrCode subRet = ReportAppFileReady(fileInfo, fdNum);
+    if (subRet != ERR_NO_PERMISSION) {
+        allFiles.push_back(fileInfo);
+        DoAppendFiles(std::vector<std::shared_ptr<IFileInfo>> {fileInfo}, supportWithoutTar);
+    } else {
+        subRet = ERR_OK;
+    }
+    if (subRet != ERR_OK) { // 后续错误码上报DFX
+        HILOGE("report file ready fail, path=%{public}s, err=%{public}d",
+            GetAnonyPath(fileInfo->filePath_).c_str(), subRet);
+        return static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
+    }
+    return ERR_OK;
+}
+
+void BackupExtExtension::FlushBackupBatch(bool supportWithoutTar,
+                                          std::vector<std::shared_ptr<IFileInfo>> &allFiles,
+                                          std::vector<std::shared_ptr<IFileInfo>> &tmpFiles,
+                                          int &ret)
+{
+    if (supportWithoutTar && !tmpFiles.empty()) {
+        int batchRet = ReportBatchFiles(tmpFiles, allFiles);
+        DoAppendFiles(tmpFiles, supportWithoutTar);
+        tmpFiles.clear();
+        // 批量上报成功时不能覆盖之前已经记录的失败码
+        if (batchRet != ERR_OK) {
+            ret = batchRet;
+        }
+    }
+}
+
 int BackupExtExtension::DoBackupTaskCore(std::vector<std::shared_ptr<IFileInfo>> &allFiles)
 {
     bool supportWithoutTar = GetSupportWithoutTar();
@@ -1850,7 +1944,9 @@ int BackupExtExtension::DoBackupTaskCore(std::vector<std::shared_ptr<IFileInfo>>
     if (!InitManageJsonFd()) {
         return static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
     }
-    int ret = ERR_OK;
+    appendManageJsonError_.store(0);
+    pendingAppendCount_.store(0);
+    int ret = AppendPreScanReportedFiles(allFiles, supportWithoutTar);
     while (!ScanFileSingleton::GetInstance().IsProcessCompleted() ||
            ScanFileSingleton::GetInstance().HasFileReady()) {
         ScanFileSingleton::GetInstance().WaitForFiles();
@@ -1860,45 +1956,30 @@ int BackupExtExtension::DoBackupTaskCore(std::vector<std::shared_ptr<IFileInfo>>
             continue;
         }
         WaitToSendFd(startTime, fdNum);
-        if (supportWithoutTar && !fileInfo->isAncoFile_) {
-            tmpFiles.push_back(fileInfo);
-            if (tmpFiles.size() == static_cast<size_t>(GetBatchSize())) {
-                ret = ReportBatchFiles(tmpFiles, allFiles);
-                DoAppendFiles(tmpFiles, ret, supportWithoutTar);
-                tmpFiles.clear();
-            }
-            fdNum++;
-        } else {
-            ErrCode subRet = ReportAppFileReady(fileInfo, fdNum);
-            if (subRet != ERR_NO_PERMISSION) {
-                allFiles.push_back(fileInfo);
-                DoAppendFiles(std::vector<std::shared_ptr<IFileInfo>> {fileInfo}, ret, supportWithoutTar);
-            } else {
-                subRet = ERR_OK;
-            }
-            if (subRet != ERR_OK) { // 后续错误码上报DFX
-                HILOGE("report file ready fail,filename=%{public}s, err=%{public}d",
-                    fileInfo->filename_.c_str(), subRet);
-                ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
-            }
+        int fileRet = ReportBackupFile(fileInfo, supportWithoutTar, fdNum, allFiles, tmpFiles);
+        if (fileRet != ERR_OK) {
+            ret = fileRet;
         }
         RefreshTimeInfo(startTime, fdNum);
     }
-
-    if (supportWithoutTar && !tmpFiles.empty()) {
-        ret = ReportBatchFiles(tmpFiles, allFiles);
-        DoAppendFiles(tmpFiles, ret, supportWithoutTar);
-        tmpFiles.clear();
-    }
+    FlushBackupBatch(supportWithoutTar, allFiles, tmpFiles, ret);
     return ret;
 }
 
 void BackupExtExtension::DoBackupTask()
 {
     std::vector<std::shared_ptr<IFileInfo>> allFiles;
+    if (ScanFileSingleton::GetInstance().isAborted_.load()) {
+        HILOGE("backup session aborted, skip reporting files");
+        ScanFileSingleton::GetInstance().SetCompletedFlag(true);
+        return;
+    }
     HILOGI("supportWithoutTar is, %{public}d", GetSupportWithoutTar());
     int ret = DoBackupTaskCore(allFiles);
     WaitforFdAppendComplete(allFiles);
+    if (appendManageJsonError_.load() != 0) {
+        ret = appendManageJsonError_.load();
+    }
     int indexRet = IndexFileReady(static_cast<int32_t>(allFiles.size())); // 无需WaitToSendFd，sendRate=0时克隆实际还可以继续接收数据
     if (indexRet != ERR_OK) {
         HILOGE("report app file ready fail, err=%{public}d", indexRet);
@@ -2010,15 +2091,20 @@ void BackupExtExtension::HandleExtDisconnect(bool isAppResultReport, ErrCode err
 {
     HILOGI("Begin, scenario:%{public}d, isAppResultReport:%{public}d, errCode:%{public}d", curScenario_,
         isAppResultReport, errCode);
+    if (curScenario_ == BackupRestoreScenario::FULL_BACKUP) {
+        AbortPreScan();
+    }
     auto proxy = ServiceClient::GetInstance();
     if (proxy == nullptr) {
         HILOGE("Failed to obtain the ServiceClient handle");
+        FinishBackupSession();
         return;
     }
     auto ret = proxy->HandleExtDisconnect(curScenario_, isAppResultReport, errCode);
     if (ret != ERR_OK) {
         HILOGE("Failed to HandleExtDisconnect. err = %{public}d", ret);
     }
+    FinishBackupSession();
 }
 
 bool BackupExtExtension::HandleGetExtOnRelease()
@@ -2147,7 +2233,7 @@ ErrCode BackupExtExtension::HandleGetCompatibilityInfo(const string &extInfo, in
 }
 
 void BackupExtExtension::GetScanDirList(vector<string>& pathInclude, string type,
-                                        const BJsonEntityExtensionConfig &usrConfig)
+                                        const BJsonEntityExtensionConfig &usrConfig, bool skipAncoFileList)
 {
     if (extension_ == nullptr) {
         HILOGI("extension is nullptr.");
@@ -2157,12 +2243,24 @@ void BackupExtExtension::GetScanDirList(vector<string>& pathInclude, string type
         extension_->backupScene_.c_str(), usrConfig.HasOptionDir());
     if (extension_->backupScene_ != "" && usrConfig.HasOptionDir()) {
         pathInclude = usrConfig.GetOptionDir(extension_->backupScene_, type);
+        // 场景块缺省 preBackupIncludes 时回退根字段；场景块显式空数组返回空清单，不回退
+        if (type == BConstants::PRE_BACKUP_INCLUDES && pathInclude.empty() &&
+            !usrConfig.HasOptionDirField(extension_->backupScene_, type)) {
+            pathInclude = usrConfig.GetPreBackupIncludes();
+        }
     } else if (type == BConstants::INCLUDES) {
         pathInclude = usrConfig.GetIncludes();
+    } else if (type == BConstants::PRE_BACKUP_INCLUDES) {
+        pathInclude = usrConfig.GetPreBackupIncludes();
     } else {
         pathInclude = usrConfig.GetExcludes();
     }
-    if (extension_->ancoFileListClone_ == "1" && type == BConstants::INCLUDES) {
+    if (type == BConstants::PRE_BACKUP_INCLUDES) {
+        pathInclude.erase(std::remove_if(pathInclude.begin(), pathInclude.end(),
+            [](const std::string &dir) { return dir.empty() || !BDir::IsFilePathValid(dir); }),
+            pathInclude.end());
+    }
+    if (!skipAncoFileList && extension_->ancoFileListClone_ == "1" && type == BConstants::INCLUDES) {
         HILOGI("GetScanDirList ancoFileListClone_ is 1");
         vector<std::string> ancoMediaFilePaths =
         CloneFileInfoBackupRdbstore::GetInstance(dbPath_)->QueryAncoMediaFile();
@@ -2271,6 +2369,8 @@ bool BackupExtExtension::InitManageJsonFd()
     }
 
     manageJsonFd_ = UniqueFd(rawFd);
+    // 每次会话重建 manage.json，首条记录前不再补逗号
+    isFirstWrite_.store(true);
     ssize_t writeLen = write(manageJsonFd_.Get(), "[", 1);
     if (writeLen < 0 || writeLen != 1) {
         HILOGE("InitManageJsonFd: faild write [ , err=%{public}d", errno);
@@ -2296,16 +2396,16 @@ void BackupExtExtension::CloseManageJsonFd()
     }
 }
 
-void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret,
+void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles,
                                        bool isSupportWithoutTar)
 {
-    auto task = [obj {wptr<BackupExtExtension>(this)}, tmpFiles, &ret, isSupportWithoutTar]() {
+    auto task = [obj {wptr<BackupExtExtension>(this)}, tmpFiles, isSupportWithoutTar]() {
         auto ptr = obj.promote();
         if (ptr == nullptr) {
             HILOGE("DoAppendFiles: Ext extension handle have been released");
             return;
         }
-        ptr->AppendFilesToManageJson(tmpFiles, ret, isSupportWithoutTar);
+        ptr->AppendFilesToManageJson(tmpFiles, isSupportWithoutTar);
     };
     manageJsonFilePool_.AddTask([task]() {
         try {
@@ -2316,25 +2416,28 @@ void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileIn
     });
 }
 
-void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles, int &ret,
+void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles,
                                                  bool isSupportWithoutTar)
 {
     std::unique_lock<std::mutex> lock(appendManageJsonLock_);
     pendingAppendCount_.fetch_add(tmpFiles.size());
-    if (manageJsonFd_.Get() < 0) {
-        HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
-        ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
-        initManageJsonCon_.notify_all();
-        return;
-    }
-    for (const auto &item : tmpFiles) {
-        AppendFileToManageJson(item, ret, isSupportWithoutTar);
+    {
+        // 与 Init/CloseManageJsonFd 串行，避免会话切换时写入已关闭或复用的 fd
+        std::lock_guard<std::mutex> fdLock(manageJsonFdLock_);
+        if (manageJsonFd_.Get() < 0) {
+            HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
+            appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
+            initManageJsonCon_.notify_all();
+            return;
+        }
+        for (const auto &item : tmpFiles) {
+            AppendFileToManageJson(item, isSupportWithoutTar);
+        }
     }
     initManageJsonCon_.notify_all();
 }
 
-void BackupExtExtension::AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, int &ret,
-                                                bool isSupportWithoutTar)
+void BackupExtExtension::AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, bool isSupportWithoutTar)
 {
     Json::Value value;
     std::string restorePath = item->GetRestorePath();
@@ -2360,7 +2463,7 @@ void BackupExtExtension::AppendFileToManageJson(const std::shared_ptr<IFileInfo>
     if (writeLen < 0 || writeLen != static_cast<ssize_t>(jsonContent.size())) {
         HILOGE("DoAppendFiles: write failed, err=%{public}d, written=%{public}zd, expected=%{public}zu", errno,
                writeLen, jsonContent.size());
-        ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
+        appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
     }
 }
 

@@ -123,6 +123,22 @@ void BackupExtExtension::AsyncTaskOnBackup()
     BExtExtension::extExtension->AsyncTaskOnBackup();
 }
 
+void BackupExtExtension::AbortPreScan(const std::shared_ptr<PreScanState> &)
+{
+    // ext_extension_sub_test 只编译 sub_ext_extension.cpp，不链接真实 ext_extension.cpp。
+}
+
+int BackupExtExtension::AppendPreScanReportedFiles(std::vector<std::shared_ptr<IFileInfo>> &allFiles,
+                                                   bool supportWithoutTar)
+{
+    return ERR_OK;
+}
+
+void BackupExtExtension::FinishBackupSession()
+{
+    // ext_extension_sub_test 只编译 sub_ext_extension.cpp，不链接真实 ext_extension.cpp。
+}
+
 ErrCode BackupExtExtension::HandleRestore(bool isClearData)
 {
     return BExtExtension::extExtension->HandleRestore(isClearData);

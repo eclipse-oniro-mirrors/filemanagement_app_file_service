@@ -171,4 +171,53 @@ HWTEST_F(ScanResultManagerTest, CollectionsAndWaitFlags_001, testing::ext::TestS
     manager.WaitForFiles();
     manager.WaitForPacketFlag();
 }
+
+HWTEST_F(ScanResultManagerTest, ResetQueueState_001, testing::ext::TestSize.Level1)
+{
+    ScanResultManager manager;
+    struct stat sta = {};
+    manager.AddBigFile("/data/old_big", sta, false);
+    manager.AddSmallFile("/data/old_small", 1);
+    std::shared_ptr<IFileInfo> oldFile = std::make_shared<FileInfo>("hash_old", "/data/old_all", sta, true);
+    manager.AddAllFile(oldFile);
+    manager.SetCompletedFlag(true);
+    manager.currentTarSize_.store(100);
+    manager.maxTarSize_.store(5);
+    manager.stopPacket_.store(true);
+    manager.isFirstAddTarFile_.store(false);
+
+    manager.ResetQueueState();
+    EXPECT_TRUE(manager.pendingFileQueue_.empty());
+    EXPECT_TRUE(manager.smallFiles_.empty());
+    EXPECT_TRUE(manager.GetAllFiles().empty());
+    EXPECT_TRUE(manager.hashNameSet_.empty());
+    EXPECT_FALSE(manager.IsProcessCompleted());
+    EXPECT_EQ(manager.currentTarSize_.load(), 0U);
+    EXPECT_EQ(manager.maxTarSize_.load(), 0U);
+    EXPECT_FALSE(manager.stopPacket_.load());
+    EXPECT_TRUE(manager.isFirstAddTarFile_.load());
+
+    manager.AddBigFile("/data/new_big", sta, false);
+    EXPECT_TRUE(manager.HasFileReady());
+}
+
+HWTEST_F(ScanResultManagerTest, SetAbortedWakesPacketWaiter_001, testing::ext::TestSize.Level1)
+{
+    ScanResultManager manager;
+    struct stat sta = {};
+    manager.AddBigFile("/data/big", sta, false);
+    manager.stopPacket_.store(true);
+    // 队列非空且 stopPacket 置位时只能由中止标记放行，否则该用例会阻塞
+    manager.SetAborted(true);
+    manager.WaitForPacketFlag();
+    manager.ResetQueueState();
+    EXPECT_FALSE(manager.isAborted_.load());
+}
+
+HWTEST_F(ScanResultManagerTest, WaitForFilesStop_001, testing::ext::TestSize.Level1)
+{
+    ScanResultManager manager;
+    manager.WaitForFiles([] { return true; });
+}
+
 } // namespace OHOS::FileManagement::Backup

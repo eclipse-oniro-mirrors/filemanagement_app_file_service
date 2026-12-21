@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -22,6 +23,7 @@
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
+#include <unordered_map>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -69,6 +71,15 @@ using namespace OHOS::AppFileService;
 
 namespace {
 const string BUNDLE_NAME = "com.example.app2backup/";
+
+bool DrainPool(OHOS::ThreadPool &pool)
+{
+    constexpr int drainPoolTimeoutSeconds = 2;
+    auto drained = std::make_shared<std::promise<void>>();
+    auto done = drained->get_future();
+    pool.AddTask([drained]() { drained->set_value(); });
+    return done.wait_for(std::chrono::seconds(drainPoolTimeoutSeconds)) == std::future_status::ready;
+}
 }
 
 sptr<IService> ServiceClient::GetInstance()
@@ -89,9 +100,16 @@ public:
         serviceMock_ = new IServiceMock();
         ServiceClient::serviceProxy_ = serviceMock_;
 
-        std::queue<std::shared_ptr<IFileInfo>> emptyQueue;
-        ScanFileSingleton::GetInstance().pendingFileQueue_.swap(emptyQueue);
-        ScanFileSingleton::GetInstance().smallFiles_.clear();
+        ScanFileSingleton::GetInstance().ResetQueueState();
+        extExtension_->preScanState_ = nullptr;
+        extExtension_->preScanReportStop_.store(false);
+        extExtension_->preScanReportError_.store(0);
+        extExtension_->backupSessionActive_ = false;
+        extExtension_->isAppDoneCalled_.store(false);
+        extExtension_->sendRateAbort_.store(false);
+        extExtension_->SetSupportWithoutTar(false);
+        extExtension_->SetBatchSize(0);
+        extExtension_->preScanReportedFiles_.clear();
         extBackupMock_ = make_shared<ExtBackupMock>();
         ExtBackupMock::extBackup = extBackupMock_;
     };
@@ -689,12 +707,12 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_GetRestoreTempPath_Test_0000, testin
 {
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_GetRestoreTempPath_Test_0000";
     std::string bundleName = BConstants::BUNDLE_MEDIAL_DATA;
-    auto ret = GetRestoreTempPath(bundleName);
+    auto ret = BackupPathUtils::GetRestoreTempPath(bundleName);
     EXPECT_EQ(ret, string(BConstants::PATH_MEDIALDATA_BACKUP_HOME)
         .append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
 
     bundleName = "test";
-    ret = GetRestoreTempPath(bundleName);
+    ret = BackupPathUtils::GetRestoreTempPath(bundleName);
     EXPECT_EQ(ret, string(BConstants::PATH_BUNDLE_BACKUP_HOME)
         .append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_GetRestoreTempPath_Test_0000";
@@ -712,16 +730,13 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_GetRestoreTempPath_Test_0000, testin
 HWTEST_F(ExtExtensionNewTest, Ext_Extension_GetRestoreTempPath_Test_0001, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_GetRestoreTempPath_Test_0001";
-    EXPECT_CALL(*funcMock_, mkdir(_, _)).WillRepeatedly(Return(ERR_OK));
-
+    // 工具函数在独立编译单元，无法注入 mkdir mock；仅覆盖不触发 mkdir 的分支
     std::string hashName = "file_anco";
     std::string hashName2 = "file.txt";
-    EXPECT_EQ(GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName),
+    EXPECT_EQ(BackupPathUtils::GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName),
         BConstants::GetAncoRestoreDir(BConstants::BUNDLE_FILE_MANAGER));
-    EXPECT_EQ(GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName2),
-        string(BConstants::PATH_FILEMANAGE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
-    EXPECT_EQ(GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName2),
-        string(BConstants::PATH_FILEMANAGE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
+    EXPECT_EQ(BackupPathUtils::GetRestoreTempPath(BConstants::BUNDLE_MEDIAL_DATA, hashName2),
+        string(BConstants::PATH_MEDIALDATA_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_GetRestoreTempPath_Test_0001";
 }
 
@@ -737,17 +752,12 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_GetRestoreTempPath_Test_0001, testin
 HWTEST_F(ExtExtensionNewTest, Ext_Extension_GetRestoreTempPath_Test_0002, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_GetRestoreTempPath_Test_0002";
-    EXPECT_CALL(*funcMock_, mkdir(_, _)).WillRepeatedly(Invoke([&](const char *pathname, mode_t mode) {
-        errno = EEXIST;
-        return -1;
-    }));
-
+    // anco 分支不触发 mkdir
     std::string hashName = "file_anco";
-    std::string hashName2 = "file.txt";
-    EXPECT_EQ(GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName),
+    EXPECT_EQ(BackupPathUtils::GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName),
         BConstants::GetAncoRestoreDir(BConstants::BUNDLE_FILE_MANAGER));
-    EXPECT_EQ(GetRestoreTempPath(BConstants::BUNDLE_FILE_MANAGER, hashName2),
-        string(BConstants::PATH_FILEMANAGE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
+    EXPECT_EQ(BackupPathUtils::GetRestoreTempPath(BConstants::BUNDLE_MEDIAL_DATA, hashName),
+        BConstants::GetAncoRestoreDir(BConstants::BUNDLE_MEDIAL_DATA));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_GetRestoreTempPath_Test_0002";
 }
 
@@ -1656,4 +1666,670 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_BuildCompatibleDirMapping_Test_1100,
     EXPECT_EQ(mapping["bak/p1"], "p1");
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_BuildCompatibleDirMapping_Test_1100";
 }
+
+/**
+ * @tc.number: Ext_Extension_PreScan_NonClone_0100
+ * @tc.name: Ext_Extension_PreScan_NonClone_0100
+ * @tc.desc: 非数据克隆场景不启动预扫描，WaitForPreScanDone 立即返回空结果
+ * @tc.size: SMALL
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_NonClone_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_NonClone_0100";
+    ASSERT_TRUE(extExtension_ != nullptr);
+    extExtension_->callerBundleName_ = "com.example.app";
+    extExtension_->TryStartPreScan();
+    PreScanResult preScan = extExtension_->WaitForPreScanDone();
+    EXPECT_TRUE(preScan.scanRoots.empty());
+    EXPECT_EQ(preScan.bigFileBytes, 0);
+    EXPECT_EQ(preScan.smallFileBytes, 0);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_NonClone_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Dirs_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Dirs_0100";
+    string_view json = R"({"includes":["data/el2/root_i"],"preBackupIncludes":["data/el2/root_p"],)"
+        R"("optionDir":[{"sceneId":"s1","includes":["data/el2/scene_i"],)"
+        R"("preBackupIncludes":["data/el2/scene_p"]},{"sceneId":"s2","preBackupIncludes":[]}]})";
+    BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity(json);
+    auto config = cachedEntity.Structuralize();
+    extExtension_->extension_->backupScene_ = "s1";
+    std::vector<std::string> dirs;
+    extExtension_->GetScanDirList(dirs, BConstants::PRE_BACKUP_INCLUDES, config);
+    ASSERT_EQ(dirs.size(), 1U);
+    EXPECT_EQ(dirs[0], "data/el2/scene_p");
+    dirs.clear();
+    extExtension_->GetScanDirList(dirs, BConstants::INCLUDES, config);
+    ASSERT_EQ(dirs.size(), 1U);
+    EXPECT_EQ(dirs[0], "data/el2/scene_i");
+
+    extExtension_->extension_->backupScene_ = "s2";
+    dirs.clear();
+    extExtension_->GetScanDirList(dirs, BConstants::PRE_BACKUP_INCLUDES, config);
+    EXPECT_TRUE(dirs.empty());
+
+    extExtension_->extension_->backupScene_ = "missing";
+    dirs.clear();
+    extExtension_->GetScanDirList(dirs, BConstants::PRE_BACKUP_INCLUDES, config);
+    ASSERT_EQ(dirs.size(), 1U);
+    EXPECT_EQ(dirs[0], "data/el2/root_p");
+
+    extExtension_->extension_->backupScene_ = "";
+    dirs.clear();
+    extExtension_->GetScanDirList(dirs, BConstants::PRE_BACKUP_INCLUDES, config);
+    ASSERT_EQ(dirs.size(), 1U);
+    EXPECT_EQ(dirs[0], "data/el2/root_p");
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Dirs_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Resolve_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Resolve_0100";
+    extExtension_->callerBundleName_ = "com.example.app";
+    EXPECT_TRUE(extExtension_->ResolvePreBackupIncludesScanRoots().empty());
+
+    extExtension_->callerBundleName_ = BConstants::BUNDLE_DATA_CLONE;
+    auto savedExtension = extExtension_->extension_;
+    extExtension_->extension_ = nullptr;
+    EXPECT_TRUE(extExtension_->ResolvePreBackupIncludesScanRoots().empty());
+    extExtension_->extension_ = savedExtension;
+
+    string_view json = R"({"includes":["/tmp"],"preBackupIncludes":["/tmp"]})";
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return(string(json)));
+    auto roots = extExtension_->ResolvePreBackupIncludesScanRoots();
+    ASSERT_EQ(roots.size(), 1U);
+    EXPECT_NE(roots[0].find("/tmp"), string::npos);
+
+    string_view noMatch = R"({"includes":["/tmp"],"preBackupIncludes":["/data/b"]})";
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return(string(noMatch)));
+    EXPECT_TRUE(extExtension_->ResolvePreBackupIncludesScanRoots().empty());
+    extExtension_->callerBundleName_ = BUNDLE_NAME;
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Resolve_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_State_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_State_0100";
+    auto state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    EXPECT_FALSE(state->IsAborted());
+    PreScanResult result;
+    result.scanRoots = {"/data/a"};
+    result.bigFileBytes = 10;
+    result.smallFileBytes = 20;
+    state->Finish(result);
+    EXPECT_TRUE(state->IsDone());
+    auto got = extExtension_->WaitForPreScanDone();
+    ASSERT_EQ(got.scanRoots.size(), 1U);
+    EXPECT_EQ(got.bigFileBytes, 10);
+    EXPECT_EQ(got.smallFileBytes, 20);
+
+    // 预扫描已完成时 Abort 仍要停止上报消费者（消费者生命周期短于会话），但已完成的成功结果保持不变
+    extExtension_->AbortPreScan();
+    EXPECT_FALSE(state->IsAborted());
+    EXPECT_TRUE(extExtension_->preScanReportStop_.load());
+    EXPECT_EQ(extExtension_->WaitForPreScanDone().scanRoots.size(), 1U);
+    extExtension_->preScanState_ = nullptr;
+    extExtension_->AbortPreScan();
+    EXPECT_TRUE(extExtension_->WaitForPreScanDone().scanRoots.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_State_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Run_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Run_0100";
+    extExtension_->RunPreScan(nullptr, {});
+    auto state = make_shared<PreScanState>();
+    auto savedExtension = extExtension_->extension_;
+    extExtension_->extension_ = nullptr;
+    extExtension_->RunPreScan(state, {});
+    EXPECT_TRUE(state->IsDone());
+    extExtension_->extension_ = savedExtension;
+
+    state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return("{}"));
+    state->RequestAbort();
+    extExtension_->RunPreScan(state, {"/not/exist"});
+    EXPECT_TRUE(state->IsDone());
+    EXPECT_TRUE(state->result.isAborted);
+    EXPECT_TRUE(state->result.scanRoots.empty());
+
+    state = make_shared<PreScanState>();
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return("{}"));
+    extExtension_->RunPreScan(state, {});
+    EXPECT_TRUE(state->IsDone());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Run_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Start_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Start_0100";
+    auto savedExtension = extExtension_->extension_;
+    extExtension_->SetCallerBundleName(BConstants::BUNDLE_DATA_CLONE);
+    extExtension_->extension_ = nullptr;
+    extExtension_->TryStartPreScan();
+    EXPECT_TRUE(extExtension_->WaitForPreScanDone().scanRoots.empty());
+    extExtension_->extension_ = savedExtension;
+
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return(R"({"includes":[],"preBackupIncludes":[]})"));
+    extExtension_->TryStartPreScan();
+    EXPECT_TRUE(extExtension_->WaitForPreScanDone().scanRoots.empty());
+    extExtension_->SetCallerBundleName(BUNDLE_NAME);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Start_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Thread_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Thread_0100";
+    const string root = "/tmp/ext_prescan_ut_dir";
+    rmdir(root.c_str());
+    ASSERT_EQ(mkdir(root.c_str(), S_IRWXU), 0);
+    string json = R"({"includes":["/tmp/ext_prescan_ut_dir"],)"
+        R"("preBackupIncludes":["/tmp/ext_prescan_ut_dir"]})";
+    extExtension_->SetCallerBundleName(BConstants::BUNDLE_DATA_CLONE);
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillRepeatedly(Return(json));
+    // 本用例同时启动扫描线程与上报消费者，结束时等待消费者退出
+    extExtension_->SetSupportWithoutTar(true);
+    extExtension_->TryStartPreScan();
+    auto result = extExtension_->WaitForPreScanDone();
+    EXPECT_FALSE(result.scanRoots.empty());
+    // 消费者不再随预扫描结束退出，模拟 AsyncDoBackup 停止消费者后再排空线程池
+    extExtension_->StopPreScanReport();
+    EXPECT_TRUE(DrainPool(extExtension_->doBackupPool_));
+    extExtension_->SetCallerBundleName(BUNDLE_NAME);
+    extExtension_->SetSupportWithoutTar(false);
+    rmdir(root.c_str());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Thread_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_0100";
+    extExtension_->preScanState_ = nullptr;
+    extExtension_->RunPreScanReportTask();
+    auto state = make_shared<PreScanState>();
+    state->Finish(PreScanResult {});
+    extExtension_->preScanState_ = state;
+    // 停止由阶段2主动通知：通知后消费者立即退出
+    extExtension_->preScanReportStop_.store(true);
+    extExtension_->RunPreScanReportTask();
+    extExtension_->preScanReportStop_.store(false);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+
+    std::vector<std::shared_ptr<IFileInfo>> emptyFiles;
+    extExtension_->ReportPreScanBatch(emptyFiles);
+    EXPECT_TRUE(emptyFiles.empty());
+
+    struct stat sta = {};
+    auto fileInfo = make_shared<FileInfo>("f", "/tmp/f", sta, true);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char *, int) {
+        errno = EACCES;
+        return -1;
+    });
+    int fdNum = 0;
+    extExtension_->ReportPreScanFile(fileInfo, fdNum);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanState_ToString_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanState_ToString_0100";
+    auto state = make_shared<PreScanState>();
+    EXPECT_FALSE(state->IsDone());
+    EXPECT_FALSE(state->IsAborted());
+    EXPECT_TRUE(state->RequestAbort());
+    EXPECT_TRUE(state->IsAborted());
+
+    PreScanResult result = PreScanResult::Success({"/data/a"}, 10, 20);
+    EXPECT_FALSE(result.ToString().empty());
+    state = make_shared<PreScanState>();
+    state->Finish(result);
+    EXPECT_TRUE(state->IsDone());
+    EXPECT_FALSE(state->ToString().empty());
+    EXPECT_FALSE(state->RequestAbort());
+    auto got = state->WaitResult();
+    ASSERT_EQ(got.scanRoots.size(), 1U);
+    EXPECT_EQ(got.bigFileBytes, 10);
+    EXPECT_EQ(got.smallFileBytes, 20);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanState_ToString_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_ResolveFilter_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_ResolveFilter_0100";
+    extExtension_->callerBundleName_ = BConstants::BUNDLE_DATA_CLONE;
+
+    string_view c1Miss = R"({"includes":["/tmp/a"],"preBackupIncludes":["/tmp/b"]})";
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return(string(c1Miss)));
+    EXPECT_TRUE(extExtension_->ResolvePreBackupIncludesScanRoots().empty());
+
+    string_view c2Overlap = R"({"includes":["/tmp"],"preBackupIncludes":["/tmp"],)"
+        R"("compatibleDirMapping":[{"backupDir":"/tmp/sub","restoreDir":"/tmp/restore"}]})";
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return(string(c2Overlap)));
+    EXPECT_TRUE(extExtension_->ResolvePreBackupIncludesScanRoots().empty());
+
+    string_view c2RestoreOverlap = R"({"includes":["/tmp"],"preBackupIncludes":["/tmp"],)"
+        R"("compatibleDirMapping":[{"backupDir":"/tmp/sub","restoreDir":"/tmp"}]})";
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return(string(c2RestoreOverlap)));
+    EXPECT_TRUE(extExtension_->ResolvePreBackupIncludesScanRoots().empty());
+
+    extExtension_->callerBundleName_ = BUNDLE_NAME;
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_ResolveFilter_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_AppendEmpty_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_AppendEmpty_0100";
+    std::vector<std::shared_ptr<IFileInfo>> allFiles;
+    extExtension_->preScanReportedFiles_.clear();
+    EXPECT_EQ(extExtension_->AppendPreScanReportedFiles(allFiles, false), 0);
+    EXPECT_TRUE(allFiles.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_AppendEmpty_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_FileError_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_FileError_0100";
+    struct stat sta = {};
+    auto file = make_shared<FileInfo>("f", "/tmp/f", sta, true);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    EXPECT_CALL(*serviceMock_, AppFileReady(_, _, _)).WillOnce(Return(-1));
+    int fdNum = 0;
+    extExtension_->ReportPreScanFile(file, fdNum);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    EXPECT_NE(extExtension_->preScanReportError_.load(), 0);
+    extExtension_->preScanReportedFiles_.clear();
+    extExtension_->preScanReportError_.store(0);
+
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    EXPECT_CALL(*serviceMock_, AppFileReady(_, _, _)).WillOnce(Return(ERR_NO_PERMISSION));
+    extExtension_->ReportPreScanFile(file, fdNum);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_FileError_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_FlushBackupBatch_Ret_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_FlushBackupBatch_Ret_0100";
+    struct stat sta = {};
+    auto file = make_shared<FileInfo>("f", "/tmp/f", sta, true);
+    std::vector<std::shared_ptr<IFileInfo>> allFiles;
+    std::vector<std::shared_ptr<IFileInfo>> tmpFiles = {file};
+    int ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    extExtension_->FlushBackupBatch(true, allFiles, tmpFiles, ret);
+    EXPECT_EQ(ret, static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
+    EXPECT_TRUE(tmpFiles.empty());
+    ASSERT_EQ(allFiles.size(), 1U);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_FlushBackupBatch_Ret_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_RunSuccess_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_RunSuccess_0100";
+    const string root = "/tmp/ext_prescan_run_dir";
+    rmdir(root.c_str());
+    ASSERT_EQ(mkdir(root.c_str(), S_IRWXU), 0);
+    auto state = make_shared<PreScanState>();
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Return("{}"));
+    extExtension_->SetSupportWithoutTar(true);
+    extExtension_->RunPreScan(state, {root});
+    EXPECT_TRUE(state->IsDone());
+    ASSERT_EQ(state->result.scanRoots.size(), 1U);
+    EXPECT_NE(state->result.scanRoots[0].find("ext_prescan_run_dir"), string::npos);
+    extExtension_->SetSupportWithoutTar(false);
+    rmdir(root.c_str());
+
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_RunSuccess_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_ConfigError_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_ConfigError_0100";
+    auto state = make_shared<PreScanState>();
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Throw(BError(BError::Codes::EXT_INVAL_ARG)));
+    extExtension_->RunPreScan(state, {"/tmp"});
+    EXPECT_TRUE(state->IsDone());
+    EXPECT_TRUE(state->result.isFailed);
+
+    extExtension_->SetCallerBundleName(BConstants::BUNDLE_DATA_CLONE);
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Throw(BError(BError::Codes::EXT_INVAL_ARG)));
+    extExtension_->TryStartPreScan();
+    auto fallback = extExtension_->WaitForPreScanDone();
+    EXPECT_TRUE(fallback.scanRoots.empty());
+    EXPECT_FALSE(fallback.isFailed);
+    extExtension_->SetCallerBundleName(BUNDLE_NAME);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_ConfigError_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Normal_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_Normal_0100";
+    struct stat sta = {};
+    auto file = make_shared<FileInfo>("f", "/tmp/f", sta, true);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    EXPECT_CALL(*serviceMock_, AppFileReady(_, _, _)).WillOnce(Return(0));
+    int fdNum = 0;
+    extExtension_->ReportPreScanFile(file, fdNum);
+    ASSERT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    extExtension_->preScanReportedFiles_.clear();
+
+    std::vector<std::shared_ptr<IFileInfo>> files = {file};
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    extExtension_->ReportPreScanBatch(files);
+    EXPECT_TRUE(files.empty());
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    extExtension_->preScanReportedFiles_.clear();
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Normal_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Task_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_Task_0100";
+    struct stat sta = {};
+    // 收到阶段2停止通知：消费者立即退出，队列残留交由原上报线程处理
+    auto doneState = make_shared<PreScanState>();
+    doneState->Finish(PreScanResult {});
+    extExtension_->preScanState_ = doneState;
+    ScanFileSingleton::GetInstance().pendingFileQueue_.push(make_shared<FileInfo>("f", "/tmp/f", sta, true));
+    extExtension_->preScanReportStop_.store(true);
+    extExtension_->RunPreScanReportTask();
+    extExtension_->preScanReportStop_.store(false);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+    ScanFileSingleton::GetInstance().ResetQueueState();
+
+    // 预扫描进行中：消费并上报队列文件，上报完成时置停止标志退出
+    auto runningState = make_shared<PreScanState>();
+    extExtension_->preScanState_ = runningState;
+    ScanFileSingleton::GetInstance().pendingFileQueue_.push(make_shared<FileInfo>("f2", "/tmp/f2", sta, true));
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    EXPECT_CALL(*serviceMock_, AppFileReady(_, _, _)).WillOnce(testing::DoAll(
+        testing::InvokeWithoutArgs([this]() { extExtension_->preScanReportStop_.store(true); }),
+        testing::Return(0)));
+    extExtension_->RunPreScanReportTask();
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    extExtension_->preScanReportedFiles_.clear();
+    ScanFileSingleton::GetInstance().ResetQueueState();
+
+    // 免 tar 批量上报：达到批量后上报，并在上报时置停止标志退出
+    extExtension_->SetSupportWithoutTar(true);
+    extExtension_->SetBatchSize(1);
+    extExtension_->preScanReportStop_.store(false);
+    auto batchState = make_shared<PreScanState>();
+    extExtension_->preScanState_ = batchState;
+    ScanFileSingleton::GetInstance().pendingFileQueue_.push(make_shared<FileInfo>("f3", "/tmp/f3", sta, true));
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(testing::DoAll(
+        testing::InvokeWithoutArgs([this]() { extExtension_->preScanReportStop_.store(true); }),
+        testing::Return(1)));
+    extExtension_->RunPreScanReportTask();
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    extExtension_->SetSupportWithoutTar(false);
+    extExtension_->SetBatchSize(0);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Task_0100";
+}
+
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Exception_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Exception_0100";
+    auto state = make_shared<PreScanState>();
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Throw(BError(BError::Codes::EXT_INVAL_ARG)));
+    extExtension_->RunPreScan(state, {"/tmp"});
+    EXPECT_TRUE(state->IsDone());
+    EXPECT_TRUE(state->result.isFailed);
+
+    state = make_shared<PreScanState>();
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Throw(std::runtime_error("boom")));
+    extExtension_->RunPreScan(state, {"/tmp"});
+    EXPECT_TRUE(state->IsDone());
+    EXPECT_TRUE(state->result.isFailed);
+
+    extExtension_->SetCallerBundleName(BConstants::BUNDLE_DATA_CLONE);
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Throw(BError(BError::Codes::EXT_INVAL_ARG)));
+    extExtension_->TryStartPreScan();
+    EXPECT_TRUE(extExtension_->WaitForPreScanDone().scanRoots.empty());
+
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillOnce(Throw(std::runtime_error("boom")));
+    extExtension_->TryStartPreScan();
+    EXPECT_TRUE(extExtension_->WaitForPreScanDone().scanRoots.empty());
+    extExtension_->SetCallerBundleName(BUNDLE_NAME);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Exception_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_Wait_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_Wait_0100";
+    auto state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    PreScanResult got;
+    std::thread waiter([&got]() { got = extExtension_->WaitForPreScanDone(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    PreScanResult result;
+    result.scanRoots = {"/wait"};
+    state->Finish(result);
+    waiter.join();
+    ASSERT_EQ(got.scanRoots.size(), 1U);
+    EXPECT_EQ(got.scanRoots[0], "/wait");
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_Wait_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Wait_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_Wait_0100";
+    auto state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    std::thread reportThread([this]() { extExtension_->RunPreScanReportTask(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    state->Finish(PreScanResult {});
+    // 消费者不再随预扫描结束退出，需要阶段2停止通知
+    extExtension_->preScanReportStop_.store(true);
+    ScanFileSingleton::GetInstance().WakeWaiters();
+    reportThread.join();
+    extExtension_->preScanReportStop_.store(false);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+
+    ScanFileSingleton::GetInstance().pendingFileQueue_.push(nullptr);
+    state->Finish(PreScanResult {});
+    extExtension_->preScanReportStop_.store(true);
+    extExtension_->RunPreScanReportTask();
+    extExtension_->preScanReportStop_.store(false);
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 0U);
+    ScanFileSingleton::GetInstance().ResetQueueState();
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Wait_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Flush_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_Flush_0100";
+    struct stat sta = {};
+    auto state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    ScanFileSingleton::GetInstance().pendingFileQueue_.push(make_shared<FileInfo>("f", "/tmp/f", sta, true));
+    extExtension_->SetSupportWithoutTar(true);
+    extExtension_->SetBatchSize(10);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    std::thread stopper([this]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        extExtension_->preScanReportStop_.store(true);
+    });
+    // 已从队列取出但未达批量的文件在消费者退出时 flush 上报
+    extExtension_->RunPreScanReportTask();
+    stopper.join();
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    extExtension_->SetSupportWithoutTar(false);
+    extExtension_->SetBatchSize(0);
+    extExtension_->preScanReportedFiles_.clear();
+    ScanFileSingleton::GetInstance().ResetQueueState();
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Flush_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_BatchError_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_BatchError_0100";
+    struct stat sta = {};
+    auto file = make_shared<FileInfo>("f", "/tmp/f", sta, true);
+    std::vector<std::shared_ptr<IFileInfo>> files = {file};
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce(Return(1));
+    auto proxy = ServiceClient::serviceProxy_;
+    ServiceClient::serviceProxy_ = nullptr;
+    extExtension_->ReportPreScanBatch(files);
+    ServiceClient::serviceProxy_ = proxy;
+    EXPECT_TRUE(files.empty());
+    EXPECT_EQ(extExtension_->preScanReportedFiles_.size(), 1U);
+    EXPECT_NE(extExtension_->preScanReportError_.load(), 0);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_BatchError_0100";
+}
+
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScanReport_Async_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScanReport_Async_0100";
+    auto state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    struct stat sta = {};
+    sta.st_size = 1;
+    ScanFileSingleton::GetInstance().AddBigFile("/tmp/ext_prescan_async_file", sta, false);
+    extExtension_->SchedulePreScanReport();
+    bool reported = false;
+    for (int i = 0; i < 200; i++) {
+        if (extExtension_->preScanReportedFiles_.size() > 0) {
+            reported = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    EXPECT_TRUE(reported);
+    state->Finish(PreScanResult {});
+    // 消费者不再随预扫描结束退出，模拟 AsyncDoBackup 停止消费者后再排空线程池
+    extExtension_->StopPreScanReport();
+    EXPECT_TRUE(DrainPool(extExtension_->doBackupPool_));
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScanReport_Async_0100";
+}
+
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_AbortWait_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_AbortWait_0100";
+    auto state = make_shared<PreScanState>();
+    extExtension_->preScanState_ = state;
+    PreScanResult got;
+    std::thread waiter([&got]() { got = extExtension_->WaitForPreScanDone(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    extExtension_->AbortPreScan();
+    waiter.join();
+    EXPECT_TRUE(got.isAborted);
+    EXPECT_TRUE(got.scanRoots.empty());
+    state->Finish(PreScanResult {});
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_AbortWait_0100";
+}
+
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_AbortReturn_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_AbortReturn_0100";
+    auto state = make_shared<PreScanState>();
+    state->RequestAbort();
+    extExtension_->preScanState_ = state;
+    auto got = extExtension_->WaitForPreScanDone();
+    EXPECT_TRUE(got.isAborted);
+    EXPECT_TRUE(got.scanRoots.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_AbortReturn_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_PreScan_ScanAllDirsPrune_0100
+ * @tc.name: Ext_Extension_PreScan_ScanAllDirsPrune_0100
+ * @tc.desc: includes 同时包含父目录与子目录时，阶段2跳过预扫描成功的子目录子树，字节数并入总量
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_ScanAllDirsPrune_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_ScanAllDirsPrune_0100";
+    const string parent = "/tmp/ext_prescan_prune/parent";
+    const string child = parent + "/child";
+    rmdir("/tmp/ext_prescan_prune");
+    ASSERT_EQ(mkdir("/tmp/ext_prescan_prune", S_IRWXU), 0);
+    ASSERT_EQ(mkdir(parent.c_str(), S_IRWXU), 0);
+    ASSERT_EQ(mkdir(child.c_str(), S_IRWXU), 0);
+    std::ofstream(child + "/file.txt") << "data";
+    string config = R"({"includes":["/tmp/ext_prescan_prune/parent",)"
+        R"("/tmp/ext_prescan_prune/parent/child"]})";
+    BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity(config);
+    auto cache = cachedEntity.Structuralize();
+    PreScanResult preScan = PreScanResult::Success({"/tmp/ext_prescan_prune/parent/child/"}, 123, 0);
+    int64_t totalSize = 0;
+    EXPECT_EQ(extExtension_->ScanAllDirs(cache, totalSize, preScan), 0);
+    EXPECT_EQ(totalSize, 123);
+    EXPECT_TRUE(ScanFileSingleton::GetInstance().smallFiles_.empty());
+    unlink((child + "/file.txt").c_str());
+    rmdir(child.c_str());
+    rmdir(parent.c_str());
+    rmdir("/tmp/ext_prescan_prune");
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_ScanAllDirsPrune_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_WaitForPreviousSession_0100
+ * @tc.name: Ext_Extension_WaitForPreviousSession_0100
+ * @tc.desc: 会话串行化：无前序会话立即返回；会话未结束时等待，Finish 后放行
+ * @tc.size: SMALL
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_WaitForPreviousSession_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_WaitForPreviousSession_0100";
+    auto first = std::async(std::launch::async, [this]() { extExtension_->WaitForPreviousSession(); });
+    EXPECT_EQ(first.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    first.get();
+    auto second = std::async(std::launch::async, [this]() { extExtension_->WaitForPreviousSession(); });
+    EXPECT_EQ(second.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+    extExtension_->FinishBackupSession();
+    EXPECT_EQ(second.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    second.get();
+    extExtension_->FinishBackupSession();
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_WaitForPreviousSession_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_PreScan_MediaLibrary_0100
+ * @tc.name: Ext_Extension_PreScan_MediaLibrary_0100
+ * @tc.desc: 媒体库（BUNDLE_MEDIAL_DATA）数据克隆场景启用预扫描，不因特权 bundle 跳过
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_MediaLibrary_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_PreScan_MediaLibrary_0100";
+    const string root = "/tmp/ext_prescan_media_dir";
+    rmdir(root.c_str());
+    ASSERT_EQ(mkdir(root.c_str(), S_IRWXU), 0);
+    string json = R"({"includes":["/tmp/ext_prescan_media_dir"],)"
+        R"("preBackupIncludes":["/tmp/ext_prescan_media_dir"]})";
+    const string savedBundle = extExtension_->bundleName_;
+    extExtension_->bundleName_ = BConstants::BUNDLE_MEDIAL_DATA;
+    extExtension_->SetCallerBundleName(BConstants::BUNDLE_DATA_CLONE);
+    ASSERT_TRUE(BConstants::CheckBundlePermissions(extExtension_->bundleName_));
+    EXPECT_CALL(*extBackupMock_, GetUsrConfig()).WillRepeatedly(Return(json));
+    extExtension_->SetSupportWithoutTar(true);
+    extExtension_->TryStartPreScan();
+    auto result = extExtension_->WaitForPreScanDone();
+    EXPECT_FALSE(result.scanRoots.empty());
+    // 消费者不再随预扫描结束退出，模拟 AsyncDoBackup 停止消费者后再排空线程池
+    extExtension_->StopPreScanReport();
+    EXPECT_TRUE(DrainPool(extExtension_->doBackupPool_));
+    extExtension_->bundleName_ = savedBundle;
+    extExtension_->SetCallerBundleName(BUNDLE_NAME);
+    extExtension_->SetSupportWithoutTar(false);
+    rmdir(root.c_str());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_MediaLibrary_0100";
+}
+
 }

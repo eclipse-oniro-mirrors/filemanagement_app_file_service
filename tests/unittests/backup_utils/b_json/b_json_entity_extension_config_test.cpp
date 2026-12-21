@@ -1688,4 +1688,47 @@ HWTEST_F(BJsonEntityExtensionConfigTest, ext_config_path_traversal_0400, testing
     }
     GTEST_LOG_(INFO) << "BJsonEntityExtensionConfigTest-end ext_config_path_traversal_0400";
 }
+
+/**
+ * @tc.number: SUB_backup_b_json_entity_extension_config_pre_backup_0100
+ * @tc.name: backup_b_json_entity_extension_config_pre_backup_0100
+ * @tc.desc: 测试 GetPreBackupIncludes 的字段缺失、空数组、非法条目过滤
+ * @tc.size: SMALL
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(BJsonEntityExtensionConfigTest, backup_b_json_entity_extension_config_pre_backup_0100,
+         testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "BJsonEntityExtensionConfigTest-begin pre_backup_0100";
+    try {
+        // 正常字段：按原顺序返回
+        string_view sv1 = R"({"includes":["data/el2/a"],"preBackupIncludes":["data/el2/a","data/el2/b"]})";
+        BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity1(sv1);
+        auto cache1 = cachedEntity1.Structuralize();
+        EXPECT_EQ(cache1.GetPreBackupIncludes(), vector<string>({"data/el2/a", "data/el2/b"}));
+
+        // 空数组：返回空清单，不回退到默认目录
+        string_view sv2 = R"({"preBackupIncludes":[]})";
+        BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity2(sv2);
+        auto cache2 = cachedEntity2.Structuralize();
+        EXPECT_TRUE(cache2.GetPreBackupIncludes().empty());
+
+        // 字段缺失：返回空清单
+        string_view sv3 = R"({"includes":["data/el2/a"]})";
+        BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity3(sv3);
+        auto cache3 = cachedEntity3.Structuralize();
+        EXPECT_TRUE(cache3.GetPreBackupIncludes().empty());
+
+        // 非字符串/非法路径被丢弃，合法条目保留
+        string_view sv4 = R"({"preBackupIncludes":["../escape",0,"data/el2/a"]})";
+        BJsonCachedEntity<BJsonEntityExtensionConfig> cachedEntity4(sv4);
+        auto cache4 = cachedEntity4.Structuralize();
+        EXPECT_EQ(cache4.GetPreBackupIncludes(), vector<string>({"data/el2/a"}));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "BJsonEntityExtensionConfigTest-an exception occurred.";
+    }
+    GTEST_LOG_(INFO) << "BJsonEntityExtensionConfigTest-end pre_backup_0100";
+}
 } // namespace OHOS::FileManagement::Backup

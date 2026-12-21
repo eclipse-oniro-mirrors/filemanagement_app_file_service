@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -14,6 +14,7 @@
  */
 
 #include "ext_extension.h"
+#include "backup_path_utils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -29,6 +30,7 @@
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <directory_ex.h>
@@ -77,6 +79,24 @@ const string MEDIA_LIBRARY_BUNDLE_NAME = "com.ohos.medialibrary.medialibrarydata
 const string FILE_MANAGER_BUNDLE_NAME = "com.ohos.filepicker";
 using namespace std;
 
+// 预扫描异常统一处置：中止/超时按能力超时失败，预扫描失败按参数非法收敛（原始错误码保留在日志与消息中）
+static void ThrowIfPreScanAbnormal(const PreScanResult &preScan)
+{
+    if (preScan.isAborted) {
+        HILOGE("prescan aborted, abort backup");
+        throw BError(BError::Codes::EXT_ABILITY_TIMEOUT, "Pre-scan aborted");
+    }
+    if (preScan.isTimedOut) {
+        HILOGE("prescan wait timeout, abort backup");
+        throw BError(BError::Codes::EXT_ABILITY_TIMEOUT, "Wait pre-scan result timeout");
+    }
+    if (preScan.isFailed) {
+        HILOGE("prescan failed, abort backup, err=%{public}d", preScan.errorCode);
+        throw BError(BError::Codes::EXT_INVAL_ARG,
+            "Pre-scan failed, err=" + std::to_string(preScan.errorCode) + ", " + preScan.ToString());
+    }
+}
+
 static void RecordDoRestoreRes(const std::string &bundleName, const std::string &func,
     AppRadar::DoRestoreInfo &restoreInfo)
 {
@@ -106,34 +126,6 @@ static string GetIndexFileRestorePath(const string &bundleName)
                append(BConstants::EXT_BACKUP_MANAGE);
     }
     return INDEX_FILE_RESTORE;
-}
-
-static string GetRestoreTempPath(const string &bundleName, const string &hashName)
-{
-    string path = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE);
-    if (bundleName == BConstants::BUNDLE_FILE_MANAGER) {
-        if (StringUtils::IsAncoFile(hashName)) {
-            path = BConstants::GetAncoRestoreDir(bundleName);
-        } else {
-            if (mkdir(string(BConstants::PATH_FILEMANAGE_BACKUP_HOME).data(), S_IRWXU) && errno != EEXIST) {
-                string str = string("Failed to create .backup folder.").append(std::generic_category().message(errno));
-                throw BError(BError::Codes::EXT_INVAL_ARG, str);
-            }
-            path = string(BConstants::PATH_FILEMANAGE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE);
-        }
-    } else if (bundleName == BConstants::BUNDLE_MEDIAL_DATA) {
-        path = string(BConstants::PATH_MEDIALDATA_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE);
-        if (StringUtils::IsAncoFile(hashName)) {
-            path = BConstants::GetAncoRestoreDir(bundleName);
-        }
-    }
-    return path;
-}
-
-static string GetRestoreTempPath(const string &bundleName)
-{
-    string hashName = "";
-    return GetRestoreTempPath(bundleName, hashName);
 }
 
 static std::set<std::string> GetIdxFileData(const string &bundleName)
@@ -249,7 +241,7 @@ UniqueFd BackupExtExtension::GetFileHandle(const string &fileName, int32_t &errC
             return fd;
         }
 
-        string path = GetRestoreTempPath(bundleName_);
+        string path = BackupPathUtils::GetRestoreTempPath(bundleName_);
         if (mkdir(path.data(), S_IRWXU) && errno != EEXIST) {
             string str = string("Failed to create restore folder. ").append(std::generic_category().message(errno));
             throw BError(BError::Codes::EXT_INVAL_ARG, str);
@@ -547,19 +539,10 @@ tuple<ErrCode, UniqueFd, UniqueFd> BackupExtExtension::GetIncrementalFileHandle(
     }
 }
 
-static string GetMigrateFullPath(const string &bundleName, const string &fileName)
-{
-    string path = GetRestoreTempPath(bundleName);
-    string restoreTag(BConstants::SA_BUNDLE_BACKUP_RESTORE);
-    auto pos = fileName.find(restoreTag);
-    string suffix = (pos != string::npos) ? fileName.substr(pos + restoreTag.length()) : "";
-    return suffix.empty() ? path : path + suffix;
-}
-
 static void GetMigrateFileNames(const string &bundleName, const string &fileName, int32_t &fdErrCode,
     vector<string> &fileNames)
 {
-    string fullPath = GetMigrateFullPath(bundleName, fileName);
+    string fullPath = BackupPathUtils::GetMigrateFullPath(bundleName, fileName);
 
     struct stat st {};
     if (stat(fullPath.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) {
@@ -916,14 +899,33 @@ ErrCode BackupExtExtension::HandleBackup(bool isClearData)
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     SetClearDataFlag(isClearData);
     std::string callerBundleName = extension_ ? extension_->GetCallerBundleName() : "";
-    SetCallerBundleName(callerBundleName);
     if (!IfAllowToBackupRestore()) {
         return BError(BError::Codes::EXT_FORBID_BACKUP_RESTORE, "Application does not allow backup or restore")
             .GetCode();
     }
     curScenario_ = BackupRestoreScenario::FULL_BACKUP;
+    if (!WaitForPreviousSession()) {
+        HILOGE("previous backup session not drained, reject new session");
+        return BError(BError::Codes::EXT_ABILITY_TIMEOUT, "Previous backup session is still running").GetCode();
+    }
+    SetCallerBundleName(callerBundleName);
+    appStatistic_ = std::make_shared<RadarAppStatistic>();
+    isAppDoneCalled_.store(false);
+    sendRateAbort_.store(false);
+    ScanFileSingleton::GetInstance().SetAborted(false);
+    ScanFileSingleton::GetInstance().ResetQueueState();
+    TryStartPreScan();
     AsyncTaskOnBackup();
     return ERR_OK;
+}
+
+void BackupExtExtension::FinishBackupSession()
+{
+    {
+        std::lock_guard<std::mutex> lock(backupSessionMutex_);
+        backupSessionActive_ = false;
+    }
+    backupSessionCv_.notify_all();
 }
 
 static bool IsUserTar(const string &tarFile, const std::vector<ExtManageInfo> &extManageInfo, off_t &tarFileSize)
@@ -983,17 +985,22 @@ void BackupExtExtension::DoPacketOnce(const std::vector<std::shared_ptr<ISmallFi
     ScanFileSingleton::GetInstance().AddTarFile(item->first, filePath, sta);
 }
 
-void BackupExtExtension::DoPacket()
+ErrCode BackupExtExtension::DoPacketNormalSmallFiles()
 {
     string tarPath = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_BACKUP);
+    if (mkdir(tarPath.data(), S_IRWXU) && errno != EEXIST) {
+        HILOGE("mkdir failed path:%{public}s, err=%{public}d", tarPath.c_str(), errno);
+        return static_cast<ErrCode>(BError::Codes::EXT_INVAL_ARG);
+    }
     uint64_t totalSize = 0;
     uint32_t fileCount = 0;
     vector<shared_ptr<ISmallFileInfo>> packFiles;
-    TarFile::GetInstance().SetPacketMode(true); // 设置下打包模式
+    TarFile::GetInstance().SetPacketMode(true);
     auto reportCb = ReportErrFileByProc(wptr<BackupExtExtension> {this}, curScenario_);
     uint64_t totalTarUs = 0;
+    uint32_t tarCountBefore = appStatistic_->tarFileCount_;
     auto allSmallFile = ScanFileSingleton::GetInstance().GetAllSmallFiles();
-    appStatistic_->smallFileCount_ = allSmallFile.size();
+    appStatistic_->smallFileCount_ += allSmallFile.size();
     HILOGI("DoPacket begin, small normal file count: %{public}zu", allSmallFile.size());
     for (const auto &smallFile : allSmallFile) {
         UpdateFileStat(smallFile->filePath_, smallFile->fileSize_);
@@ -1010,16 +1017,25 @@ void BackupExtExtension::DoPacket()
     if (fileCount > 0) {
         DoPacketOnce(packFiles, tarPath, reportCb, totalTarUs);
     }
+    appStatistic_->tarSpend_ += static_cast<uint32_t>(totalTarUs / MS_TO_US);
+    HILOGI("DoPacket done, small:%{public}zu, tar:%{public}u, spend:%{public}u ms", allSmallFile.size(),
+           appStatistic_->tarFileCount_ - tarCountBefore, appStatistic_->tarSpend_);
+    return ERR_OK;
+}
+
+ErrCode BackupExtExtension::DoPacket()
+{
+    ErrCode ret = DoPacketNormalSmallFiles();
     uint64_t ancoSmallFileCount = 0;
     if (BConstants::CheckBundlePermissions(bundleName_)) {
         AncoBackupHelper::StartAncoPacket(ancoSmallFileCount);
     }
     appStatistic_->smallFileCount_ += ancoSmallFileCount;
-    appStatistic_->tarSpend_ = static_cast<uint32_t>(totalTarUs / MS_TO_US);
-    HILOGI("TarSpend: %{public}u ms", appStatistic_->tarSpend_);
+    return ret;
 }
 
-ErrCode BackupExtExtension::ScanAllDirs(const BJsonEntityExtensionConfig &usrConfig, int64_t &totalSize)
+ErrCode BackupExtExtension::ScanAllDirs(const BJsonEntityExtensionConfig &usrConfig, int64_t &totalSize,
+                                        const PreScanResult &preScan)
 {
     HILOGI("Start scanning files and calculate datasize");
     string path = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_BACKUP);
@@ -1036,6 +1052,10 @@ ErrCode BackupExtExtension::ScanAllDirs(const BJsonEntityExtensionConfig &usrCon
     set<string> expandIncludes = BDir::ExpandPathWildcard(includes, true);
     BDir::PreDealExcludes(excludes);
     PathHasEl3OrEl4(expandIncludes, excludes);
+    // 阶段1已扫过的根不再重扫；只剪除预扫描成功的根，失败根留给阶段2兜底
+    for (const auto &root : preScan.scanRoots) {
+        expandIncludes.erase(root);
+    }
     if (BConstants::CheckBundlePermissions(bundleName_)) {
         AncoBackupHelper::FilterAndSaveBackupPaths(expandIncludes, compatibleIncludes, excludes);
     }
@@ -1043,7 +1063,9 @@ ErrCode BackupExtExtension::ScanAllDirs(const BJsonEntityExtensionConfig &usrCon
     appStatistic_->scanFileSpend_.Start();
     AdvancedScanOption scanOption;
     scanOption.enableBatch = GetSupportWithoutTar();
-    scanOption.restoreTempPath = GetRestoreTempPath(bundleName_);
+    scanOption.restoreTempPath = BackupPathUtils::GetRestoreTempPath(bundleName_);
+    // 阶段2递归扫描祖先目录时跳过预扫描已覆盖的子树，避免重复入队
+    scanOption.skipDirs = preScan.scanRoots;
     auto [errCode, bigFileSize, smallFileSize] =
         BDir::ScanAllDirs(expandIncludes, compatibleIncludes, excludes, scanOption);
     if (BConstants::CheckBundlePermissions(bundleName_)) {
@@ -1058,6 +1080,9 @@ ErrCode BackupExtExtension::ScanAllDirs(const BJsonEntityExtensionConfig &usrCon
     if (errCode != 0) {
         HILOGE("scan dirs fail, err=%{public}d", errCode);
     }
+    // 预扫描已统计的字节数并入本次备份总量
+    bigFileSize += preScan.bigFileBytes;
+    smallFileSize += preScan.smallFileBytes;
     appStatistic_->bigFileSize_ = static_cast<uint64_t>(bigFileSize);
     appStatistic_->smallFileSize_ = static_cast<uint64_t>(smallFileSize);
     totalSize = bigFileSize + smallFileSize;
@@ -1100,7 +1125,7 @@ int BackupExtExtension::DoRestore(const string &fileName, const off_t fileSize)
     }
     // REM: 给定version
     // REM: 解压启动Extension时即挂载好的备份目录中的数据
-    string path = GetRestoreTempPath(bundleName_);
+    string path = BackupPathUtils::GetRestoreTempPath(bundleName_);
     string tarName = path + fileName;
 
     // 当用户指定fullBackupOnly字段或指定版本的恢复，解压目录当前在/backup/restore
@@ -1213,7 +1238,7 @@ ErrCode BackupExtExtension::ProcessTarFile(const std::string& item, const std::v
         }
         // REM: 给定version
         // REM: 解压启动Extension时即挂载好的备份目录中的数据
-        string path = GetRestoreTempPath(bundleName_, item);
+        string path = BackupPathUtils::GetRestoreTempPath(bundleName_, item);
         string tarName = path + item;
 
         // 当用户指定fullBackupOnly字段或指定版本的恢复，解压目录当前在/backup/restore
@@ -1254,20 +1279,39 @@ void BackupExtExtension::AsyncTaskBackup(const string config)
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     auto task = [obj {wptr<BackupExtExtension>(this)}, config]() {
         auto ptr = obj.promote();
-        BExcepUltils::BAssert(ptr, BError::Codes::EXT_BROKEN_FRAMEWORK, "Ext extension handle have been released");
+        if (ptr == nullptr) {
+            HILOGE("AsyncTaskBackup: extension released");
+            return;
+        }
+        // 绑定本会话的预扫描状态，避免迟到线程操作到新会话
+        std::shared_ptr<PreScanState> sessionState = ptr->GetPreScanState();
         try {
-            if (BConstants::CheckBundlePermissions(ptr->bundleName_)) {
-                AncoBackupHelper::CreateAncoBackupTask(obj);
+            // onBackup 已返回，先停 SA 侧 ext 定时器，避免等待预扫描期间超时
+            if (!ptr->StopExtTimer()) {
+                throw BError(BError::Codes::EXT_TIMER_ERROR, "Failed to stop extTimer");
             }
-            ptr->ScanAllDirsTask(config);
-            ptr->DoPacket(); // 关注点：大文件的传输如果速度较慢，会导致tar包挤压，手机空间会有所增加
+            if (BConstants::CheckBundlePermissions(ptr->bundleName_)) {
+                AncoBackupHelper::CreateAncoBackupTask(wptr<BackupExtExtension>(ptr.GetRefPtr()));
+            }
+            // 预扫描可能仍在进行；等它结束后再扫剩余目录，避免并发写队列
+            PreScanResult preScan = ptr->WaitForPreScanDone(sessionState);
+            ThrowIfPreScanAbnormal(preScan);
+            ptr->ScanAllDirsTask(config, preScan);
+            // 关注点：大文件的传输如果速度较慢，会导致tar包挤压，手机空间会有所增加
+            ErrCode packetRet = ptr->DoPacket();
+            if (packetRet != ERR_OK) {
+                throw BError(BError::Codes::EXT_INVAL_ARG,
+                    "Failed to packet small files, ret=" + std::to_string(packetRet));
+            }
             ScanFileSingleton::GetInstance().SetCompletedFlag(true);
         } catch (const BError &e) {
-            HILOGE("extension: AsyncTaskBackup error, err code:%{public}d", e.GetCode());
+            HILOGE("extension: backup task error, err code:%{public}d", e.GetCode());
+            ptr->AbortPreScan(sessionState);
             ScanFileSingleton::GetInstance().SetCompletedFlag(true);
             ptr->AppDone(e.GetCode());
         } catch (...) {
             HILOGE("Failed to restore the ext bundle");
+            ptr->AbortPreScan(sessionState);
             ScanFileSingleton::GetInstance().SetCompletedFlag(true);
             ptr->AppDone(BError(BError::Codes::EXT_INVAL_ARG).GetCode());
         }
@@ -1624,7 +1668,7 @@ void BackupExtExtension::RestoreBigFiles(bool appendTargetPath)
         radarRestoreInfo_.bigFileNum++;
         radarRestoreInfo_.bigFileSize += static_cast<uint64_t>(item.sta.st_size);
         // 获取索引文件内容
-        string path = GetRestoreTempPath(bundleName_, item.hashName);
+        string path = BackupPathUtils::GetRestoreTempPath(bundleName_, item.hashName);
         if (StringUtils::IsSandboxAncoPath(path)) {
             ancoSourcePath.push_back(path + item.hashName);
             ancoTargetPath.push_back(item.fileName);
@@ -1984,6 +2028,7 @@ void BackupExtExtension::AsyncTaskRestoreForUpgrade()
 void BackupExtExtension::ExtClear()
 {
     HILOGI("ext begin clear");
+    AbortPreScan();
     DoClear();
 }
 
@@ -2056,7 +2101,7 @@ void BackupExtExtension::DoClearInner()
     try {
         string backupCache = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_BACKUP);
         string restoreCache = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE);
-        string specialRestoreCache = GetRestoreTempPath(bundleName_);
+        string specialRestoreCache = BackupPathUtils::GetRestoreTempPath(bundleName_);
 
         if (!ForceRemoveDirectoryBMS(backupCache)) {
             HILOGE("Failed to delete the backup cache %{public}s", backupCache.c_str());
@@ -2116,12 +2161,17 @@ void BackupExtExtension::ReportAppStatistic(const std::string &func, ErrCode err
 void BackupExtExtension::AppDone(ErrCode errCode)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    if (isAppDoneCalled_.exchange(true)) {
+        HILOGW("AppDone already called, skip duplicate, err:%{public}d", errCode);
+        return;
+    }
     HILOGI("AppDone Begin.");
     ReportAppStatistic("AppDone", errCode);
     auto proxy = ServiceClient::GetInstance();
     if (proxy == nullptr) {
         HILOGE("Failed to obtain the ServiceClient handle");
         DoClear();
+        FinishBackupSession();
         return;
     }
     auto ret = proxy->AppDone(errCode);
@@ -2131,6 +2181,7 @@ void BackupExtExtension::AppDone(ErrCode errCode)
     if (HandleGetExtOnRelease()) {
         HandleExtOnRelease(false, errCode);
     }
+    FinishBackupSession();
 }
 
 void BackupExtExtension::AppResultReport(std::string restoreRetInfo, BackupRestoreScenario scenario, ErrCode errCode)
@@ -2228,15 +2279,19 @@ void BackupExtExtension::AsyncTaskOnBackup()
             ErrCode err = ptr->extension_->OnBackup(callBackup, callBackupEx);
             if (err != ERR_OK) {
                 HILOGE("OnBackup done, err = %{public}d", err);
+                ptr->AbortPreScan();
                 ptr->AppDone(BError::GetCodeByErrno(err));
             }
         } catch (const BError &e) {
+            ptr->AbortPreScan();
             ptr->AppDone(e.GetCode());
         } catch (const exception &e) {
             HILOGE("Catched an unexpected low-level exception %{public}s", e.what());
+            ptr->AbortPreScan();
             ptr->AppDone(BError(BError::Codes::EXT_INVAL_ARG).GetCode());
         } catch (...) {
             HILOGE("Failed to restore the ext bundle");
+            ptr->AbortPreScan();
             ptr->AppDone(BError(BError::Codes::EXT_INVAL_ARG).GetCode());
         }
     };
@@ -2258,6 +2313,8 @@ ErrCode BackupExtExtension::HandleRestore(bool isClearData)
         SetClearDataFlag(isClearData);
         std::string callerBundleName = extension_ ? extension_->GetCallerBundleName() : "";
         SetCallerBundleName(callerBundleName);
+        // 恢复会话同样使用 AppDone，会话开始复位幂等标志
+        isAppDoneCalled_.store(false);
         if (extension_ == nullptr) {
             HILOGE("Failed to handle restore, extension is nullptr");
             return BError(BError::Codes::EXT_INVAL_ARG, "Extension is nullptr").GetCode();

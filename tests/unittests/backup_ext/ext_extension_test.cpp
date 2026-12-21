@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2022-2025 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2022-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -30,6 +30,7 @@
 #include "b_resources/b_constants.h"
 #include "ext_extension.cpp"
 #include "sub_ext_extension.cpp"
+#include "pre_backup_scan.cpp"
 #include "backup_helper.cpp"
 
 namespace OHOS::FileManagement::Backup {
@@ -443,12 +444,12 @@ HWTEST_F(ExtExtensionTest, Ext_Extension_Test_0900, testing::ext::TestSize.Level
     GTEST_LOG_(INFO) << "ExtExtensionTest-begin Ext_Extension_Test_0900";
     try {
         std::string bundleName = BConstants::BUNDLE_MEDIAL_DATA;
-        auto ret = GetRestoreTempPath(bundleName);
+        auto ret = BackupPathUtils::GetRestoreTempPath(bundleName);
         EXPECT_EQ(ret, string(BConstants::PATH_MEDIALDATA_BACKUP_HOME)
             .append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
 
         bundleName = "test";
-        ret = GetRestoreTempPath(bundleName);
+        ret = BackupPathUtils::GetRestoreTempPath(bundleName);
         EXPECT_EQ(ret, string(BConstants::PATH_BUNDLE_BACKUP_HOME)
             .append(BConstants::SA_BUNDLE_BACKUP_RESTORE));
     } catch (...) {
@@ -474,7 +475,7 @@ HWTEST_F(ExtExtensionTest, Ext_Extension_Test_1000, testing::ext::TestSize.Level
     try {
         std::string bundleName = BConstants::BUNDLE_FILE_MANAGER;
         std::string hashName = "file_anco";
-        auto ret = GetRestoreTempPath(bundleName, hashName);
+        auto ret = BackupPathUtils::GetRestoreTempPath(bundleName, hashName);
         EXPECT_EQ(ret, BConstants::GetAncoRestoreDir(bundleName));
     } catch (...) {
         EXPECT_TRUE(false);

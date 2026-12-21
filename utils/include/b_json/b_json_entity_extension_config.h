@@ -43,6 +43,13 @@ public:
     std::vector<std::string> GetExcludes() const;
 
     /**
+     * @brief 获取预备份目录清单（根字段）。
+     *
+     * @return 通过路径校验的目录清单；未配置、非数组或空数组返回空清单
+     */
+    std::vector<std::string> GetPreBackupIncludes() const;
+
+    /**
      * @brief 从JSon对象中获取备份恢复权限
      *
      * @return 备份权限
@@ -104,6 +111,13 @@ public:
      * @return vector<std::string>
      */
     vector<std::string> GetOptionDir(const std::string& sceneId, const std::string& fileType) const;
+
+    /**
+     * @brief 判断场景块中是否存在指定字段。
+     *
+     * 用于区分字段缺失与字段存在但为空数组。
+     */
+    bool HasOptionDirField(const std::string& sceneId, const std::string& fileType) const;
 
     /**
      * @brief Get the GetDirList

@@ -1,5 +1,5 @@
-/*
- * Copyright (c) 2024 Huawei Device Co., Ltd.
+/**
+ * Copyright (c) 2024-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -67,6 +67,8 @@ ErrCode SvcSessionManager::OnBundleExtManageInfo(const string &bundleName, int32
 }
 
 void SvcSessionManager::RemoveExtInfo(const string &) {}
+
+void SvcSessionManager::DisconnectAllExtensions() {}
 
 wptr<SvcBackupConnection> SvcSessionManager::GetExtConnection(const BundleName &bundleName)
 {
