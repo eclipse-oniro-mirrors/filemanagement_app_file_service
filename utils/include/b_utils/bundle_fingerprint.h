@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#ifndef OHOS_FILEMGMT_BACKUP_B_BUNDLE_FINGERPRINT_H
-#define OHOS_FILEMGMT_BACKUP_B_BUNDLE_FINGERPRINT_H
+#ifndef OHOS_FILEMGMT_BACKUP_BUNDLE_FINGERPRINT_H
+#define OHOS_FILEMGMT_BACKUP_BUNDLE_FINGERPRINT_H
 
 #include <string>
 
@@ -25,7 +25,7 @@ namespace OHOS::FileManagement::Backup {
  *
  * 用于在 DFX 日志中以低体积标识包名集合，指纹不可逆。
  */
-class BBundleFingerprint {
+class BundleFingerprint {
 public:
     /**
      * @brief 生成包名指纹
@@ -38,4 +38,4 @@ public:
 };
 
 } // namespace OHOS::FileManagement::Backup
-#endif // OHOS_FILEMGMT_BACKUP_B_BUNDLE_FINGERPRINT_H
+#endif // OHOS_FILEMGMT_BACKUP_BUNDLE_FINGERPRINT_H

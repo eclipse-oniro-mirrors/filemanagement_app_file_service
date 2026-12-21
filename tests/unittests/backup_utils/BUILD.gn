@@ -682,7 +682,8 @@ ohos_unittest("b_utils_test") {
     "b_utils\string_utils_test.cpp",
     "b_utils\storage_manager_helper_test.cpp",
     "b_utils\b_time_test.cpp",
-    "b_utils\b_bundle_fingerprint_test.cpp",
+    "b_utils\bundle_fingerprint_test.cpp",
+    "b_utils\bundle_log_reporter_test.cpp",
   ]
 
   include_dirs = [ "${path_backup}/utils/src/b_utils" ]

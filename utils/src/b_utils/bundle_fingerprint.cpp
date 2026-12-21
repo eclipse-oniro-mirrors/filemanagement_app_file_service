@@ -13,7 +13,7 @@
  * limitations under the License.
  */
 
-#include "b_utils/b_bundle_fingerprint.h"
+#include "b_utils/bundle_fingerprint.h"
 
 #include <cstdint>
 
@@ -51,7 +51,7 @@ void AppendHexSuffix(uint32_t hash, string &out)
 }
 } // namespace
 
-string BBundleFingerprint::Generate(const string &bundleName)
+string BundleFingerprint::Generate(const string &bundleName)
 {
     if (bundleName.empty()) {
         return "";

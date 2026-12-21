@@ -31,7 +31,8 @@
 #include "b_json/b_json_entity_extension_config.h"
 #include "b_resources/b_constants.h"
 #include "b_sa/b_sa_utils.h"
-#include "b_utils/b_bundle_fingerprint.h"
+#include "b_utils/bundle_fingerprint.h"
+#include "b_utils/bundle_log_reporter.h"
 #include "bundle_mgr_client.h"
 #include "filemgmt_libhilog.h"
 #include "install_param.h"
@@ -57,91 +58,12 @@ const string EXTERNAL_FILE_HAP = "com.ohos.UserFile.ExternalFileManager";
 const string APP_GALLERY_BUNDLE_NAME = "const.appgallery.shaderowner.bundlename";
 const int E_ERR = -1;
 const vector<string> dataDir = {"app", "local", "distributed", "database", "cache"};
-// hilog 单条上限 4096 字节，此处取 1000 以留足余量给日志前缀与格式化字符
-constexpr size_t BUNDLE_LOG_CHUNK_SIZE = 1000;
-constexpr size_t BUNDLE_LOG_SEPARATOR_SIZE = 1;
-
-// 包在扫描阶段被跳过的原因，用于维测日志分类
-enum class BundleSkipReason : uint8_t {
-    INVALID_NAME = 0,     // 包名非法
-    UNSUPPORTED_APP,      // 非鸿蒙应用，不参与备份
-    NOT_ALLOW_BACKUP,     // 未配置备份扩展或不允许备份
-    REASON_COUNT
-};
-
-// 跳过原因的分类数，以及各分类对应的日志标签
-constexpr size_t SKIP_REASON_COUNT = static_cast<size_t>(BundleSkipReason::REASON_COUNT);
-constexpr array<const char *, SKIP_REASON_COUNT> SKIP_REASON_NAMES = {
-    "invalidName", "unsupportedApp", "notAllowBackup"
-};
-
-// 记录扫描阶段被跳过的包，按原因分组累积指纹，达到分片阈值即输出，
-// 避免逐条打印造成日志膨胀，也不必等全部扫描结束再统一打印
-class SkippedBundleReporter {
-public:
-    explicit SkippedBundleReporter(const char *stage) : stage_(stage) {}
-
-    // 记录一个被跳过的包，累积到阈值立即输出该分片
-    void Add(BundleSkipReason reason, const string &bundleName)
-    {
-        size_t index = static_cast<size_t>(reason);
-        if (index >= SKIP_REASON_COUNT) {
-            return;
-        }
-        skippedCount_[index]++;
-        AppendFingerprint(index, BBundleFingerprint::Generate(bundleName));
-    }
-
-    // 输出尚未满阈值的残余分片，并汇总各原因的跳过总数
-    void Report(size_t scannedCount)
-    {
-        size_t skippedTotal = 0;
-        for (size_t i = 0; i < SKIP_REASON_COUNT; ++i) {
-            skippedTotal += skippedCount_[i];
-            FlushChunk(i);
-        }
-        HILOGI("%{public}s, scanned:%{public}zu, skipped:%{public}zu", stage_, scannedCount, skippedTotal);
-        for (size_t i = 0; i < SKIP_REASON_COUNT; ++i) {
-            if (skippedCount_[i] == 0) {
-                continue;
-            }
-            HILOGI("%{public}s, reason:%{public}s, count:%{public}zu", stage_, SKIP_REASON_NAMES[i], skippedCount_[i]);
-        }
-    }
-
-private:
-    // 边拼接边判断阈值，仅在条目边界处换行，保证任一指纹不会被拆到两条日志中
-    void AppendFingerprint(size_t index, const string &fingerprint)
-    {
-        if (index >= SKIP_REASON_COUNT) {
-            return;
-        }
-        string &chunk = chunks_[index];
-        size_t appendedSize = fingerprint.size() + (chunk.empty() ? 0 : BUNDLE_LOG_SEPARATOR_SIZE);
-        if (!chunk.empty() && chunk.size() + appendedSize > BUNDLE_LOG_CHUNK_SIZE) {
-            FlushChunk(index);
-        }
-        if (!chunk.empty()) {
-            chunk.append(",");
-        }
-        chunk.append(fingerprint);
-    }
-
-    void FlushChunk(size_t index)
-    {
-        if (index >= SKIP_REASON_COUNT || chunks_[index].empty()) {
-            return;
-        }
-        HILOGI("%{public}s, reason:%{public}s, part:%{public}zu, data:%{public}s", stage_, SKIP_REASON_NAMES[index],
-               ++partIndex_[index], chunks_[index].c_str());
-        chunks_[index].clear();
-    }
-
-    const char *stage_;
-    array<string, SKIP_REASON_COUNT> chunks_;
-    array<size_t, SKIP_REASON_COUNT> skippedCount_ {};
-    array<size_t, SKIP_REASON_COUNT> partIndex_ {};
-};
+// 包名日志按处理结果分类，集中定义以避免调用处字符串拼写不一致
+const char *const BUNDLE_LOG_CATEGORY_SUCCESS = "success";
+const char *const BUNDLE_LOG_CATEGORY_TWIN_APP = "twinApp";
+const char *const BUNDLE_LOG_CATEGORY_INVALID_NAME = "invalidName";
+const char *const BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP = "unsupportedApp";
+const char *const BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP = "notAllowBackup";
 } // namespace
 
 static sptr<AppExecFwk::IBundleMgr> GetBundleManager()
@@ -495,39 +417,33 @@ vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForIncrement
 
     vector<BIncrementalData> bundleNames;
     vector<BJsonEntityCaps::BundleInfo> bundleInfos;
-    size_t skippedBundleCount = 0;
-    SkippedBundleReporter skippedBundles(__FUNCTION__);
+    BundleLogReporter bundleLog(__FUNCTION__, true);
     for (const auto &installedBundle : installedBundles) {
         if (installedBundle.applicationInfo.codePath == HAP_CODE_PATH ||
             installedBundle.applicationInfo.codePath == LINUX_HAP_CODE_PATH) {
-            skippedBundles.Add(BundleSkipReason::UNSUPPORTED_APP, installedBundle.name);
-            skippedBundleCount++;
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP, installedBundle.name);
             continue;
         }
         if (installedBundle.appIndex > 0) {
-            HILOGI("Current bundle %{public}s is a twin, index = %{public}d", installedBundle.name.c_str(),
-                   installedBundle.appIndex);
             std::string bundleNameIndexInfo = BJsonUtil::BuildBundleNameIndexInfo(installedBundle.name,
                 installedBundle.appIndex);
             RefreshBundleIncrementalData(bundleNameIndexInfo, bundleNames, extraIncreData);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_TWIN_APP, installedBundle.name);
             continue;
         }
         auto [allToBackup, fullBackupOnly, extName, restoreDeps, supportScene, extraInfo, requireCompatibility] =
             GetAllowAndExtName(installedBundle.extensionInfos);
         if (!allToBackup) {
-            HILOGI("Not allToBackup, bundleName:%{public}s", installedBundle.name.c_str());
-            skippedBundles.Add(BundleSkipReason::NOT_ALLOW_BACKUP, installedBundle.name);
-            skippedBundleCount++;
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP, installedBundle.name);
             bundleInfos.emplace_back(BJsonEntityCaps::BundleInfo {installedBundle.name, installedBundle.appIndex,
                 installedBundle.versionCode, installedBundle.versionName, 0, 0, allToBackup, fullBackupOnly,
                 requireCompatibility, extName, restoreDeps, supportScene, extraInfo});
             continue;
         }
         RefreshBundleIncrementalData(installedBundle.name, bundleNames, extraIncreData);
+        bundleLog.Emit(BUNDLE_LOG_CATEGORY_SUCCESS, installedBundle.name);
     }
-    skippedBundles.Report(installedBundles.size());
-    HILOGI("Incremental bundle scan finished, scanned:%{public}zu, skipped:%{public}zu", installedBundles.size(),
-           skippedBundleCount);
+    bundleLog.Report();
     auto bundleInfosNew = BundleMgrAdapter::GetBundleInfosForIncremental(bundleNames, userId);
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosNew.begin(), bundleInfosNew.end(), back_inserter(bundleInfos));
@@ -547,38 +463,38 @@ vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetFullBundleInfos(int32_t
     }
     vector<string> bundleNames;
     vector<BJsonEntityCaps::BundleInfo> bundleInfos;
-    SkippedBundleReporter skippedBundles(__FUNCTION__);
+    BundleLogReporter bundleLog(__FUNCTION__, true);
     for (const auto &installedBundle : installedBundles) {
         if (installedBundle.name.empty()) {
             HILOGE("Current bundle name is invalid");
-            skippedBundles.Add(BundleSkipReason::INVALID_NAME, installedBundle.name);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_INVALID_NAME, installedBundle.name);
             continue;
         }
         if (installedBundle.applicationInfo.codePath == HAP_CODE_PATH ||
             installedBundle.applicationInfo.codePath == LINUX_HAP_CODE_PATH) {
-            skippedBundles.Add(BundleSkipReason::UNSUPPORTED_APP, installedBundle.name);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP, installedBundle.name);
             continue;
         }
         if (installedBundle.appIndex > 0) {
-            HILOGI("Current bundle %{public}s is a twin application", installedBundle.name.c_str());
             std::string bundleNameIndexInfo = BJsonUtil::BuildBundleNameIndexInfo(installedBundle.name,
                 installedBundle.appIndex);
             bundleNames.emplace_back(bundleNameIndexInfo);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_TWIN_APP, installedBundle.name);
             continue;
         }
         auto [allToBackup, fullBackupOnly, extName, restoreDeps, supportScene, extraInfo, requireCompatibility] =
             GetAllowAndExtName(installedBundle.extensionInfos);
         if (!allToBackup) {
-            HILOGD("Not allToBackup, bundleName = %{public}s", installedBundle.name.data());
-            skippedBundles.Add(BundleSkipReason::NOT_ALLOW_BACKUP, installedBundle.name);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP, installedBundle.name);
             bundleInfos.emplace_back(BJsonEntityCaps::BundleInfo {installedBundle.name, installedBundle.appIndex,
                 installedBundle.versionCode, installedBundle.versionName, 0, 0, allToBackup, fullBackupOnly,
                 requireCompatibility, extName, restoreDeps, supportScene, extraInfo});
             continue;
         }
         bundleNames.emplace_back(installedBundle.name);
+        bundleLog.Emit(BUNDLE_LOG_CATEGORY_SUCCESS, installedBundle.name);
     }
-    skippedBundles.Report(installedBundles.size());
+    bundleLog.Report();
     auto bundleInfosNew = BundleMgrAdapter::GetBundleInfos(bundleNames, userId);
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosNew.begin(), bundleInfosNew.end(), back_inserter(bundleInfos));
@@ -744,27 +660,24 @@ std::vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForLoca
     }
     vector<string> bundleNames;
     vector<BJsonEntityCaps::BundleInfo> bundleInfos;
-    SkippedBundleReporter skippedBundles(__FUNCTION__);
+    BundleLogReporter bundleLog(__FUNCTION__, true);
     for (auto const &installedBundle : installedBundles) {
         if (installedBundle.applicationInfo.codePath == HAP_CODE_PATH ||
             installedBundle.applicationInfo.codePath == LINUX_HAP_CODE_PATH) {
-            skippedBundles.Add(BundleSkipReason::UNSUPPORTED_APP, installedBundle.name);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP, installedBundle.name);
             continue;
         }
         if (installedBundle.appIndex > 0) {
-            HILOGI("Current bundle %{public}s is a twin application, index = %{public}d",
-                installedBundle.name.c_str(), installedBundle.appIndex);
             std::string bundleNameIndexInfo = BJsonUtil::BuildBundleNameIndexInfo(installedBundle.name,
                 installedBundle.appIndex);
             bundleNames.emplace_back(bundleNameIndexInfo);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_TWIN_APP, installedBundle.name);
             continue;
         }
         auto [allToBackup, fullBackupOnly, extName, restoreDeps, supportScene, extraInfo, requireCompatibility] =
             GetAllowAndExtName(installedBundle.extensionInfos);
         if (!allToBackup) {
-            HILOGD("Not allToBackup, bundleName = %{public}s, appIndex = %{public}d",
-                installedBundle.name.c_str(), installedBundle.appIndex);
-            skippedBundles.Add(BundleSkipReason::NOT_ALLOW_BACKUP, installedBundle.name);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP, installedBundle.name);
             continue;
         }
         bundleInfos.emplace_back(BJsonEntityCaps::BundleInfo {
@@ -772,8 +685,9 @@ std::vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForLoca
                                  installedBundle.versionCode, installedBundle.versionName,
                                  0, 0, allToBackup, fullBackupOnly, requireCompatibility,
                                  extName, restoreDeps, supportScene, extraInfo});
+        bundleLog.Emit(BUNDLE_LOG_CATEGORY_SUCCESS, installedBundle.name);
     }
-    skippedBundles.Report(installedBundles.size());
+    bundleLog.Report();
     auto bundleInfosIndex = GetBundleInfosForIndex(bundleNames, userId);
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosIndex.begin(), bundleInfosIndex.end(), back_inserter(bundleInfos));
