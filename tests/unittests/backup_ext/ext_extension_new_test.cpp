@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <cerrno>
 #include <chrono>
 #include <fstream>
 #include <future>
@@ -882,11 +883,11 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_ReportAppFileReady_Test_0002, testin
     int fdNum = 0;
 
     // success
-    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _)).WillOnce(Return(0));
+    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _, _)).WillOnce(Return(0));
     EXPECT_TRUE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo, fdNum)));
 
     // fail
-    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _)).WillOnce(Return(-1));
+    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _, _)).WillOnce(Return(-1));
     EXPECT_FALSE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo2, fdNum)));
 
     // fail
@@ -913,7 +914,7 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_ReportAppFileReady_Test_0003, testin
     auto fileInfo = make_shared<AncoCompatibleFileInfo>("", "", sta, true, "");
     int fdNum = 0;
 
-    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _)).WillOnce(Return(0));
+    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _, _)).WillOnce(Return(0));
     EXPECT_TRUE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo, fdNum)));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_ReportAppFileReady_Test_0003";
 }
@@ -2330,6 +2331,191 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_PreScan_MediaLibrary_0100, testing::
     extExtension_->SetSupportWithoutTar(false);
     rmdir(root.c_str());
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_PreScan_MediaLibrary_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_SkipErrno_Test_0100
+ * @tc.name: Ext_Extension_SkipErrno_Test_0100
+ * @tc.desc: 测试加载后下发的错误码命中跳过，未下发的错误码正常上报
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_SkipErrno_Test_0100";
+    ASSERT_TRUE(extExtension_ != nullptr);
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
+
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
+        ENOENT);
+
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
+        errno = EIO;
+        return -1;
+    });
+    EXPECT_CALL(*serviceMock_, AppFileReadyWithoutFd(_, EIO)).WillOnce(Return(0));
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("noskip_test", "/tmp", false), 0);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_SkipErrno_Test_0100";
+}
+
+/**
+ * @tc.number: Ext_Extension_SkipErrno_Test_0200
+ * @tc.name: Ext_Extension_SkipErrno_Test_0200
+ * @tc.desc: 测试重新加载时集合整体替换，无权限错误码始终跳过
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Extension_SkipErrno_Test_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Extension_SkipErrno_Test_0200";
+    ASSERT_TRUE(extExtension_ != nullptr);
+
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false),
+        ENOENT);
+
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({});
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
+    EXPECT_CALL(*serviceMock_, AppFileReadyWithoutFd(_, ENOENT)).WillOnce(Return(0));
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("skip_test", "/tmp", false), 0);
+
+    EXPECT_CALL(*funcMock_, open(_, _)).WillOnce([](const char*, int) -> int {
+        errno = ERR_NO_PERMISSION;
+        return -1;
+    });
+    EXPECT_EQ(extExtension_->ReportNormalAppFileReady("noperm_test", "/tmp", false), ERR_NO_PERMISSION);
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_SkipErrno_Test_0200";
+}
+
+/**
+ * @tc.number: SUB_Ext_Runtime_Config_0100
+ * @tc.name: Ext_Runtime_Config_0100
+ * @tc.desc: 测试错误码列表的加载、整体替换与清空
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Runtime_Config_0100";
+    ExtRuntimeConfig &config = ExtRuntimeConfig::GetInstance();
+    config.ClearSkipErrno();
+    config.LoadSkipErrno({ENOENT, EIO});
+    EXPECT_TRUE(config.IsSkipErrno(ENOENT));
+    EXPECT_TRUE(config.IsSkipErrno(EIO));
+    // EACCES 取值 13，属于默认跳过项，此处用其他错误码验证未配置项不跳过
+    EXPECT_FALSE(config.IsSkipErrno(ENOTDIR));
+    EXPECT_EQ(config.GetSkipErrno().size(), 2);
+
+    config.LoadSkipErrno({EIO});
+    EXPECT_FALSE(config.IsSkipErrno(ENOENT));
+    EXPECT_TRUE(config.IsSkipErrno(EIO));
+
+    config.ClearSkipErrno();
+    EXPECT_FALSE(config.IsSkipErrno(EIO));
+    EXPECT_TRUE(config.GetSkipErrno().empty());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Runtime_Config_0100";
+}
+
+/**
+ * @tc.number: SUB_Ext_Runtime_Config_0200
+ * @tc.name: Ext_Runtime_Config_0200
+ * @tc.desc: 测试无权限错误码始终跳过，且不受列表内容影响
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Runtime_Config_0200";
+    ExtRuntimeConfig &config = ExtRuntimeConfig::GetInstance();
+    config.ClearSkipErrno();
+    EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
+    EXPECT_FALSE(config.IsSkipErrno(ENOENT));
+
+    config.LoadSkipErrno({});
+    EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
+    EXPECT_TRUE(config.GetSkipErrno().empty());
+
+    config.ClearSkipErrno();
+    EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Runtime_Config_0200";
+}
+
+/**
+ * @tc.number: SUB_Ext_Runtime_Config_0300
+ * @tc.name: Ext_Runtime_Config_0300
+ * @tc.desc: 测试从 Want 解析需跳过的错误码，未下发参数时按空列表处理
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0300, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Runtime_Config_0300";
+    ExtRuntimeConfig &config = ExtRuntimeConfig::GetInstance();
+    config.ClearSkipErrno();
+
+    AAFwk::Want want;
+    std::vector<int> errnoList {ENOENT, EIO};
+    want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, errnoList);
+    config.InitFromWant(want);
+    EXPECT_TRUE(config.IsSkipErrno(ENOENT));
+    EXPECT_TRUE(config.IsSkipErrno(EIO));
+    EXPECT_EQ(config.GetSkipErrno().size(), errnoList.size());
+
+    AAFwk::Want emptyWant;
+    config.InitFromWant(emptyWant);
+    EXPECT_TRUE(config.GetSkipErrno().empty());
+    EXPECT_FALSE(config.IsSkipErrno(ENOENT));
+    EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Runtime_Config_0300";
+}
+
+/**
+ * @tc.number: SUB_Ext_Report_Backup_File_Skip_0100
+ * @tc.name: Ext_Report_Backup_File_Skip_0100
+ * @tc.desc: 命中跳过策略的文件不进入备份清单，避免写入 manage.json 后恢复侧找不到文件
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Report_Backup_File_Skip_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Report_Backup_File_Skip_0100";
+    ASSERT_TRUE(extExtension_ != nullptr);
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
+
+    struct stat sta {};
+    auto fileInfo = make_shared<FileInfo>("skip_file", "/tmp/skip_file", sta, false);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillRepeatedly([](const char *, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
+
+    int fdNum = 0;
+    vector<shared_ptr<IFileInfo>> allFiles;
+    vector<shared_ptr<IFileInfo>> tmpFiles;
+    int ret = extExtension_->ReportBackupFile(fileInfo, false, fdNum, allFiles, tmpFiles);
+
+    // 跳过不算失败
+    EXPECT_EQ(ret, ERR_OK);
+    // 不进入备份清单，与写入 manage.json 走同一分支
+    EXPECT_TRUE(allFiles.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Report_Backup_File_Skip_0100";
 }
 
 }

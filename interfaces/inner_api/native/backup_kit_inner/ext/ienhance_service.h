@@ -107,6 +107,16 @@ public:
     virtual void StartDefaultPacket(const std::string &bundleName, std::shared_ptr<ScanResultManager> &instance) = 0;
     virtual ErrCode MakeDir(const std::string &bundleName) = 0;
     virtual ErrCode DestroyDefaultTask(const std::string &bundleName) = 0;
+
+    /**
+     * @brief 获取打开文件错误码跳过配置
+     *
+     * @param bundleName 待备份或恢复的应用包名（含 index 信息）
+     * @param config 配置内容，为 {"errnoSkipConfig":[...]} 形式的 json 字符串
+     * @return 成功返回 ERR_OK；读取失败返回错误码
+     * @note SA 解析内容并按应用过滤为错误码列表后，经 Want 透传给扩展
+     */
+    virtual ErrCode GetErrnoSkipConfig(const std::string &bundleName, std::string &config) = 0;
 };
 }  // namespace OHOS::FileManagement::Backup
 #endif

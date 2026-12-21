@@ -78,7 +78,15 @@ const int32_t MAX_FILE_READY_REPORT_TIME = 2;
 const int32_t WAIT_SCANNING_INFO_SEND_TIME = 5;
 const int ERR_SIZE = -1;
 const int32_t MAX_TRY_CLEAR_DISPOSE_NUM = 3;
-const int ERR_NO_PERMISSION = 13;
+
+// 无权限错误码为原有默认跳过项，始终生效
+bool IsSkipErrno(int32_t errCode, const std::vector<int> &skipErrno)
+{
+    if (errCode == BConstants::ERRNO_NO_PERMISSION) {
+        return true;
+    }
+    return std::find(skipErrno.begin(), skipErrno.end(), errCode) != skipErrno.end();
+}
 } // namespace
 
 void Service::AppendBundles(const std::vector<std::string> &bundleNames)
@@ -331,7 +339,8 @@ ErrCode Service::AppFileReadyWithoutFd(const std::string &fileName, int32_t errC
     return AppFileReady(fileName, UniqueFd(INVALID_FD), errCode);
 }
 
-ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete)
+ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+    const std::vector<int> &skipErrno)
 {
     try {
         if (session_ == nullptr) {
@@ -355,8 +364,8 @@ ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string
             errCode = errno;
             HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(),
                 errCode);
-            if (errCode == ERR_NO_PERMISSION) {
-                HILOGW("noPermissionFile, don't need to backup, path: %{public}s", GetAnonyPath(filePath).c_str());
+            if (IsSkipErrno(errCode, skipErrno)) {
+                HILOGW("skip anco file, path: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(), errCode);
                 return errCode;
             }
         }
@@ -681,6 +690,7 @@ void Service::SetWant(AAFwk::Want &want, const BundleName &bundleName, const BCo
     want.SetParam(BConstants::EXTENSION_BATCH_SIZE_PARA, session_->GetBatchSize(bundleName));
     want.SetParam(BConstants::EXTENSION_RESTORE_SCENE_PARA, session_->GetRestoreScene(bundleName));
     want.SetParam(BConstants::EXTENSION_CALLER_BUNDLE_NAME_PARA, session_->GetSessionCallerName());
+    want.SetParam(BConstants::EXTENSION_SKIP_ERRNO_PARA, GetSkipErrno(bundleName));
 }
 
 std::vector<std::string> Service::GetSupportBackupBundleNames(vector<BJsonEntityCaps::BundleInfo> &backupInfos,
@@ -1968,7 +1978,7 @@ int32_t Service::GetForegroundAccountUserId()
     HILOGI("Current foreground account userId=%{public}d", osAccountId);
     return osAccountId;
 }
- 
+
 std::vector<std::string> Service::GetCurUsrDispBundleName()
 {
     std::vector<std::string> bundleNameList;
@@ -2050,7 +2060,7 @@ ErrCode Service::DoEnhanceMove(const MigrateFileParam &param, int32_t &errCode)
 
     std::vector<FileBackupParam> fileInfos = {fileParam};
     FileBackupResultMsg resultMsg = {};
-    
+
     int32_t moveRet = ERR_OK;
     if (param.isDir) {
         moveRet = enhanceService->MoveDirectory(fileInfos, resultMsg);

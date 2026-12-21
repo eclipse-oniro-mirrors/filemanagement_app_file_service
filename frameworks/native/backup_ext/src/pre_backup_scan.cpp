@@ -496,7 +496,7 @@ void BackupExtExtension::StopPreScanReport()
 void BackupExtExtension::ReportPreScanFile(const std::shared_ptr<IFileInfo> &fileInfo, int &fdNum)
 {
     ErrCode subRet = ReportAppFileReady(fileInfo, fdNum);
-    if (subRet == ERR_NO_PERMISSION) {
+    if (ExtRuntimeConfig::GetInstance().IsSkipErrno(subRet)) {
         return;
     }
     {

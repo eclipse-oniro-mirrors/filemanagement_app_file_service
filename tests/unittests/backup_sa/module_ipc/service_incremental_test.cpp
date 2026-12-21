@@ -52,7 +52,8 @@ public:
     virtual ErrCode PublishFile(const BFileInfo&) = 0;
     virtual ErrCode AppFileReady(const std::string &, int, int32_t) = 0;
     virtual ErrCode AppFileReadyWithoutFd(const std::string &, int32_t) = 0;
-    virtual ErrCode AppAncoFileReady(const std::string &, const std::string &, bool) = 0;
+    virtual ErrCode AppAncoFileReady(const std::string &, const std::string &, bool,
+        const std::vector<int> &) = 0;
     virtual ErrCode AppDone(ErrCode) = 0;
     virtual ErrCode ServiceResultReport(const std::string, BackupRestoreScenario, ErrCode) = 0;
     virtual ErrCode AppendBundlesRestoreSessionDataByDetail(int, const std::vector<std::string>&,
@@ -140,7 +141,8 @@ public:
     MOCK_METHOD(ErrCode, PublishFile, (const BFileInfo&));
     MOCK_METHOD(ErrCode, AppFileReady, (const string&, int, int32_t));
     MOCK_METHOD(ErrCode, AppFileReadyWithoutFd, (const string&, int32_t));
-    MOCK_METHOD(ErrCode, AppAncoFileReady, (const std::string &, const std::string &, bool));
+    MOCK_METHOD(ErrCode, AppAncoFileReady, (const std::string &, const std::string &, bool,
+        const std::vector<int> &));
     MOCK_METHOD(ErrCode, AppDone, (ErrCode));
     MOCK_METHOD(ErrCode, ServiceResultReport, (const std::string, BackupRestoreScenario, ErrCode));
     MOCK_METHOD(ErrCode, AppendBundlesRestoreSessionDataByDetail, (int, (const std::vector<std::string>&),
@@ -273,9 +275,10 @@ ErrCode Service::AppFileReadyWithoutFd(const std::string &fileName, int32_t appF
     return BService::serviceMock->AppFileReadyWithoutFd(fileName, appFileReadyErrCode);
 }
 
-ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete)
+ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+    const std::vector<int> &skipErrno)
 {
-    return BService::serviceMock->AppAncoFileReady(fileName, filePath, needDelete);
+    return BService::serviceMock->AppAncoFileReady(fileName, filePath, needDelete, skipErrno);
 }
 
 ErrCode Service::AppDone(int32_t appDoneErrCode)

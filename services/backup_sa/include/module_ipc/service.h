@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <set>
 
 #include "b_jsonutil/b_jsonutil.h"
 #include "b_json/b_json_clear_data_config.h"
@@ -88,8 +89,9 @@ public:
         std::map<std::string, std::vector<BJsonUtil::BundleDetailInfo>> &bundleNameDetailMap,
         std::map<std::string, BJsonUtil::BundleSettingInfo> bundleSettingInfos,
         BizScene &scene);
-    
-    ErrCode AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete) override;
+
+    ErrCode AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+        const std::vector<int> &skipErrno) override;
     ErrCode AppFileReadysWithoutFd(const BStringRawData &abnormalfileNamesRD,
                                    const std::vector<int> &errCodes) override;
     ErrCode AppDone(ErrCode errCode) override;
@@ -493,7 +495,7 @@ public:
             HILOGI("Service construct %{public}s cost %{public}lld us", step, elapsed);
             startTime = now;
         };
-        
+
         threadPool_.Start(BConstants::EXTENSION_THREAD_POOL_COUNT);
         logElapsed("threadPool_.Start");
         sendScannendResultThreadPool_.Start(BConstants::SA_THREAD_POOL_COUNT);
@@ -713,6 +715,14 @@ private:
     ErrCode IncrementalBackupSA(std::string bundleName);
 
     void SetWant(AAFwk::Want &want, const BundleName &bundleName, const BConstants::ExtensionAction &action);
+    /**
+     * @brief 获取当前应用打开文件时需跳过的错误码列表，供启动扩展的 Want 透传
+     *
+     * @param bundleName 应用包名（含 index 信息）
+     * @return 需跳过的错误码列表；enhance 服务不可用或未配置时返回空列表
+     * @note 配置由 enhanceService 下发，SA 负责按包名解析，扩展侧直接使用
+     */
+    std::vector<int> GetSkipErrno(const std::string &bundleName);
 
     /**
      * @brief GetBackupInfo 任务执行

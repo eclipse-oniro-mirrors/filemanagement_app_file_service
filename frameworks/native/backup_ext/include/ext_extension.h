@@ -41,6 +41,7 @@
 #include "b_radar/radar_app_statistic.h"
 #include "backup_file.h"
 #include "ext_backup_js.h"
+#include "ext_runtime_config.h"
 #include "extension_stub.h"
 #include "service_common.h"
 #include "iservice.h"
@@ -478,7 +479,7 @@ private:
         sptr<IService> proxy);
     ErrCode IncrementalAllFileReady(const TarMap &pkgInfo, const vector<struct ReportFileInfo> &srcFiles,
         sptr<IService> proxy);
-    void ClearNoPermissionFiles(TarMap &pkgInfo, vector<std::string> &noPermissionFiles);
+    void ClearSkippedFiles(TarMap &pkgInfo, vector<std::string> &skippedFiles);
     std::function<void(ErrCode, std::string)> ReportOnProcessResultCallback(wptr<BackupExtExtension> obj,
         BackupRestoreScenario scenario);
     UniqueFd GetFileHandle(const std::string &fileName, int32_t &errCode);

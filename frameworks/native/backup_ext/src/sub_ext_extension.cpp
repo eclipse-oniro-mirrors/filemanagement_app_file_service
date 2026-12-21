@@ -1905,11 +1905,12 @@ int BackupExtExtension::ReportBackupFile(const std::shared_ptr<IFileInfo> &fileI
     }
 
     ErrCode subRet = ReportAppFileReady(fileInfo, fdNum);
-    if (subRet != ERR_NO_PERMISSION) {
+    if (ExtRuntimeConfig::GetInstance().IsSkipErrno(subRet)) {
+        // 打开失败且命中跳过策略：不计入备份清单，也不作为失败上报
+        subRet = ERR_OK;
+    } else {
         allFiles.push_back(fileInfo);
         DoAppendFiles(std::vector<std::shared_ptr<IFileInfo>> {fileInfo}, supportWithoutTar);
-    } else {
-        subRet = ERR_OK;
     }
     if (subRet != ERR_OK) { // 后续错误码上报DFX
         HILOGE("report file ready fail, path=%{public}s, err=%{public}d",

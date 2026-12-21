@@ -32,6 +32,7 @@
 #include "filemgmt_libhilog.h"
 #include "library_func_mock.h"
 #include "securec.h"
+#include "ext_runtime_config.h"
 #include "tar_file.h"
 
 #include "library_func_define.h"
@@ -821,7 +822,7 @@ HWTEST_F(TarFileSubTest, SUB_Tar_File_Packet_Pair_0400, testing::ext::TestSize.L
 /**
  * @tc.number: SUB_Tar_File_Packet_Pair_0500
  * @tc.name: SUB_Tar_File_Packet_Pair_0500
- * @tc.desc: 测试 Packet(pair) 接口 - TraversalFile失败(非EACCES回调)
+ * @tc.desc: 测试配置下发的错误码在打包阶段同样跳过且不上报
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -836,21 +837,39 @@ HWTEST_F(TarFileSubTest, SUB_Tar_File_Packet_Pair_0500, testing::ext::TestSize.L
     auto reportCb = [&reportCbCallCount](std::string path, int err) {
         reportCbCallCount++;
     };
-    FILE * tmpFile = tmpfile();
-    EXPECT_CALL(*funcMock, fopen(_, _)).WillOnce(Return(tmpFile));
+    FILE *tmpFile = tmpfile();
+    // 两次 Packet 均需打开分包文件，按可重复返回处理
+    EXPECT_CALL(*funcMock, fopen(_, _)).WillRepeatedly(Return(tmpFile));
     EXPECT_CALL(*funcMock, access(_, _)).WillRepeatedly(Return(0));
-    EXPECT_CALL(*funcMock, open(_, _)).WillRepeatedly(Return(-1));
+    // 待打包文件打开失败，错误码由 errno 携带
+    EXPECT_CALL(*funcMock, open(_, _)).WillRepeatedly([](const char *, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
+    // 下发 ENOENT：打包阶段打开失败同样按配置跳过，不回调上报
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
     try {
-        vector<pair<string, string>> files = {{"f1", "restore_f1"}};
+        vector<pair<string, string>> files = {{"f1", ""}};
         TarFile::GetInstance().tarMap_.clear();
-        errno = 128; // 非EACCES
+        errno = ENOENT;
         bool ret = TarFile::GetInstance().Packet(files, tarFileName, pkPath, tarMap, reportCb);
         EXPECT_TRUE(ret);
-        EXPECT_EQ(reportCbCallCount, 1); // 非EACCES应回调
+        EXPECT_EQ(reportCbCallCount, 0);
+
+        // 清空配置后同一错误码不再跳过，需回调上报
+        ExtRuntimeConfig::GetInstance().ClearSkipErrno();
+        reportCbCallCount = 0;
+        TarFile::GetInstance().tarMap_.clear();
+        errno = ENOENT;
+        ret = TarFile::GetInstance().Packet(files, tarFileName, pkPath, tarMap, reportCb);
+        EXPECT_TRUE(ret);
+        EXPECT_EQ(reportCbCallCount, 1);
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "TarFileSubTest-exception exception occurred by TarFile.";
     }
+    ExtRuntimeConfig::GetInstance().ClearSkipErrno();
     GTEST_LOG_(INFO) << "TarFileSubTest-end SUB_Tar_File_Packet_Pair_0500";
 }
+
 } // namespace OHOS::FileManagement::Backup

@@ -611,6 +611,8 @@ ErrCode BackupExtExtension::GetIncrementalRpFileHandle(const std::string &fileNa
 ErrCode BackupExtExtension::HandleClear()
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    // 会话结束时清空跳过错误码集合，避免下一轮沿用本轮配置
+    ExtRuntimeConfig::GetInstance().ClearSkipErrno();
     try {
         HILOGI("begin clear");
         if (extension_ == nullptr) {
@@ -657,13 +659,13 @@ ErrCode BackupExtExtension::IndexFileReady(int32_t fileCount)
     return reportRs;
 }
 
-void BackupExtExtension::ClearNoPermissionFiles(TarMap &pkgInfo, vector<std::string> &noPermissionFiles)
+void BackupExtExtension::ClearSkippedFiles(TarMap &pkgInfo, vector<std::string> &skippedFiles)
 {
-    HILOGI("start ClearNoPermissionFiles;");
-    for (const auto &item : noPermissionFiles) {
+    HILOGI("start ClearSkippedFiles;");
+    for (const auto &item : skippedFiles) {
         auto it = pkgInfo.find(item);
         if (it != pkgInfo.end()) {
-            HILOGI("noPermissionFile, don't need to backup, path = %{public}s",
+            HILOGI("file need not be backed up, path = %{public}s",
                 GetAnonyString(std::get<0>(it->second)).c_str());
             pkgInfo.erase(it);
         }
@@ -705,8 +707,8 @@ ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, con
     if (fdval < 0) {
         errCode = errno;
         HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(), errCode);
-        if (errCode == ERR_NO_PERMISSION) {
-            HILOGW("noPermissionFile, don't need to backup, path: %{public}s", GetAnonyPath(filePath).c_str());
+        if (ExtRuntimeConfig::GetInstance().IsSkipErrno(errCode)) {
+            HILOGW("skip file, path: %{public}s, err:%{public}d", GetAnonyPath(filePath).c_str(), errCode);
             return errCode;
         }
     }
@@ -738,7 +740,9 @@ ErrCode BackupExtExtension::ReportAncoAppFileReady(const string &filename, const
         HILOGE("ServiceClient is null");
         return static_cast<int32_t>(BError::Codes::EXT_CLIENT_IS_NULL);
     }
-    return proxy->AppAncoFileReady(filename, filePath, needDelete);
+    // 需跳过的错误码随 IPC 下发，SA 侧打开 anco 文件失败时复用同一套策略
+    std::set<int32_t> skipErrnoSet = ExtRuntimeConfig::GetInstance().GetSkipErrno();
+    return proxy->AppAncoFileReady(filename, filePath, needDelete, {skipErrnoSet.begin(), skipErrnoSet.end()});
 }
 
 void BackupExtExtension::ProcessReadysInfo(std::vector<std::shared_ptr<IFileInfo>> &allFiles,
@@ -755,8 +759,8 @@ void BackupExtExtension::ProcessReadysInfo(std::vector<std::shared_ptr<IFileInfo
             int errCode = errno;
             HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(),
                    errCode);
-            if (errCode == ERR_NO_PERMISSION) {
-                HILOGW("noPermissionFile, don't need to backup, path: %{public}s", GetAnonyPath(filePath).c_str());
+            if (ExtRuntimeConfig::GetInstance().IsSkipErrno(errCode)) {
+                HILOGW("skip file, path: %{public}s, err:%{public}d", GetAnonyPath(filePath).c_str(), errCode);
                 it = allFiles.erase(it);
                 continue;
             }
@@ -2426,7 +2430,7 @@ ErrCode BackupExtExtension::IncrementalBigFileReady(TarMap &pkgInfo,
     HILOGI("IncrementalBigFileReady Begin, pkgInfo size:%{public}zu", pkgInfo.size());
     auto startTime = std::chrono::system_clock::now();
     int fdNum = 0;
-    vector<string> noPermissionFiles;
+    vector<string> skippedFiles;
     for (const auto &item : pkgInfo) {
         auto [path, sta, isBeforeTar] = item.second;
         int32_t errCode = ERR_OK;
@@ -2436,8 +2440,9 @@ ErrCode BackupExtExtension::IncrementalBigFileReady(TarMap &pkgInfo,
             HILOGE("IncrementalBigFileReady open file failed, file name is %{public}s, err = %{public}d",
                 GetAnonyString(path).c_str(), errno);
             errCode = errno;
-            if (errCode == ERR_NO_PERMISSION) {
-                noPermissionFiles.emplace_back(item.first.c_str());
+            if (ExtRuntimeConfig::GetInstance().IsSkipErrno(errCode)) {
+                HILOGW("skip file, path: %{public}s, err:%{public}d", GetAnonyString(path).c_str(), errCode);
+                skippedFiles.emplace_back(item.first.c_str());
                 continue;
             }
         }
@@ -2459,8 +2464,9 @@ ErrCode BackupExtExtension::IncrementalBigFileReady(TarMap &pkgInfo,
         fdNum += BConstants::FILE_AND_MANIFEST_FD_COUNT;
         RefreshTimeInfo(startTime, fdNum);
     }
-    ClearNoPermissionFiles(pkgInfo, noPermissionFiles);
-    HILOGI("IncrementalBigFileReady End");
+    // 命中跳过策略的文件未上报，需从待传列表剔除，避免进入 manage.json
+    ClearSkippedFiles(pkgInfo, skippedFiles);
+    HILOGI("IncrementalBigFileReady End, skipped:%{public}zu", skippedFiles.size());
     return ret;
 }
 

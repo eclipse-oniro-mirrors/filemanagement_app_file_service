@@ -26,6 +26,7 @@
 #include <string_view>
 #include <unistd.h>
 #include <set>
+#include <vector>
 
 namespace OHOS::FileManagement::Backup::BConstants {
 
@@ -43,6 +44,8 @@ static inline const char *EXTENSION_EXCLUDE_INFOS_PARA = "excludeInfos";
 static inline const char *EXTENSION_BATCH_SIZE_PARA = "batchSize";
 static inline const char *EXTENSION_RESTORE_SCENE_PARA = "restoreScene";
 static inline const char *EXTENSION_CALLER_BUNDLE_NAME_PARA = "callerBundleName";
+// Want 透传的跳过错误码列表，元素为 errno 值
+static inline const char *EXTENSION_SKIP_ERRNO_PARA = "skipErrno";
 
 enum class ExtensionAction {
     INVALID = 0,
@@ -312,6 +315,18 @@ static inline std::string RESTORE_DIR = "restoreDir";
 static inline std::string BACKUP_RESTORE_DIR_SEPARATOR = "||||";
 static inline std::string DIR_WILDCARD = "*";
 constexpr size_t MAX_COMPAT_DIR_COUNT = 1000;
+
+// 打开文件错误码跳过配置：enhanceService 下发，SA 经 Want 透传给扩展
+// 示例：{"errnoSkipConfig":[{"errno":2,"bundleNames":["com.example.a"]},
+//   {"errno":13,"bundleNames":[]}]}
+static inline std::string ERRNO_SKIP_CONFIG_KEY = "errnoSkipConfig";
+// 分组中的错误码字段与跳过包名数组字段
+static inline std::string ERRNO_SKIP_ERRNO_JSON = "errno";
+static inline std::string ERRNO_SKIP_BUNDLE_NAMES_JSON = "bundleNames";
+// 单个名单中允许解析的包名数量上限
+constexpr size_t MAX_ERRNO_SKIP_BUNDLE_COUNT = 1000;
+// 打开文件无权限，即 EACCES；扩展侧默认跳过该错误码，与配置下发的列表取并集
+constexpr int32_t ERRNO_NO_PERMISSION = 13;
 
 // 特殊版本信息
 constexpr int DEFAULT_VERSION_CODE = 0;
