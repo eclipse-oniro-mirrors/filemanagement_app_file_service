@@ -673,4 +673,88 @@ HWTEST_F(BmsAdapterTest, SUB_bms_adapter_GetExtName_test_0700, testing::ext::Tes
     }
     GTEST_LOG_(INFO) << "BmsAdapterTest-end SUB_bms_adapter_GetExtName_test_0700";
 }
+
+/**
+ * @tc.number: SUB_bms_adapter_GetFullBundleInfos_test_0000
+ * @tc.name: SUB_bms_adapter_GetFullBundleInfos_test_0000
+ * @tc.desc: 测试 GetFullBundleInfos，覆盖 bms 查询失败与空包名分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(BmsAdapterTest, SUB_bms_adapter_GetFullBundleInfos_test_0000, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "BmsAdapterTest-begin SUB_bms_adapter_GetFullBundleInfos_test_0000";
+    try {
+        // 1. bms 查询失败，期望返回空列表且不进入信息打印
+        EXPECT_CALL(*sam, GetSystemAbility(_)).WillOnce(Return(bms));
+        EXPECT_CALL(*bms, GetBundleInfos(_, _, _)).WillOnce(Return(false));
+        auto bundleInfos = BundleMgrAdapter::GetFullBundleInfos(USER_ID);
+        EXPECT_TRUE(bundleInfos.empty());
+
+        // 2. 查询成功但包名为空，覆盖空包名跳过分支
+        std::vector<AppExecFwk::BundleInfo> installedBundles;
+        AppExecFwk::BundleInfo emptyNameBundle;
+        installedBundles.emplace_back(emptyNameBundle);
+        EXPECT_CALL(*sam, GetSystemAbility(_)).WillRepeatedly(Return(bms));
+        EXPECT_CALL(*bms, GetBundleInfos(_, _, _))
+            .WillOnce(DoAll(SetArgReferee<1>(installedBundles), Return(true)));
+        EXPECT_CALL(*sam, GetExtensionSaIds(_, _)).WillOnce(Return(ERR_OK));
+        bundleInfos = BundleMgrAdapter::GetFullBundleInfos(USER_ID);
+        EXPECT_TRUE(bundleInfos.empty());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "BmsAdapterTest-an exception occurred by GetFullBundleInfos.";
+    }
+    GTEST_LOG_(INFO) << "BmsAdapterTest-end SUB_bms_adapter_GetFullBundleInfos_test_0000";
+}
+
+/**
+ * @tc.number: SUB_bms_adapter_GetFullBundleInfos_test_0100
+ * @tc.name: SUB_bms_adapter_GetFullBundleInfos_test_0100
+ * @tc.desc: 测试 GetFullBundleInfos 的分类收集，覆盖非鸿蒙应用、双开应用与不支持备份分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(BmsAdapterTest, SUB_bms_adapter_GetFullBundleInfos_test_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "BmsAdapterTest-begin SUB_bms_adapter_GetFullBundleInfos_test_0100";
+    try {
+        std::vector<AppExecFwk::BundleInfo> installedBundles;
+        // 非鸿蒙应用：codePath 为 HAP_CODE_PATH
+        AppExecFwk::BundleInfo hapBundle;
+        hapBundle.name = "hap.bundle";
+        hapBundle.applicationInfo.codePath = HAP_CODE_PATH;
+        installedBundles.emplace_back(hapBundle);
+        // 非鸿蒙应用：codePath 为 LINUX_HAP_CODE_PATH
+        AppExecFwk::BundleInfo linuxHapBundle;
+        linuxHapBundle.name = "linux.hap.bundle";
+        linuxHapBundle.applicationInfo.codePath = LINUX_HAP_CODE_PATH;
+        installedBundles.emplace_back(linuxHapBundle);
+        // 双开应用：appIndex 大于 0
+        AppExecFwk::BundleInfo twinBundle;
+        twinBundle.name = BUNDLE_NAME;
+        twinBundle.applicationInfo.codePath = "5";
+        twinBundle.appIndex = 1;
+        installedBundles.emplace_back(twinBundle);
+
+        BJsonUtil::BundleDetailInfo detailInfo;
+        EXPECT_CALL(*sam, GetSystemAbility(_)).WillRepeatedly(Return(bms));
+        EXPECT_CALL(*bms, GetBundleInfos(_, _, _))
+            .WillOnce(DoAll(SetArgReferee<1>(installedBundles), Return(true)));
+        EXPECT_CALL(*jsonUtil, BuildBundleNameIndexInfo(_, _)).WillOnce(Return("twin.index"));
+        EXPECT_CALL(*jsonUtil, ParseBundleNameIndexStr(_)).WillOnce(Return(detailInfo));
+        EXPECT_CALL(*bms, GetCloneBundleInfo(_, _, _, _, _)).WillOnce(Return(1));
+        EXPECT_CALL(*sam, GetExtensionSaIds(_, _)).WillOnce(Return(ERR_OK));
+        auto bundleInfos = BundleMgrAdapter::GetFullBundleInfos(USER_ID);
+        EXPECT_EQ(bundleInfos.size(), 0);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "BmsAdapterTest-an exception occurred by GetFullBundleInfos classification.";
+    }
+    GTEST_LOG_(INFO) << "BmsAdapterTest-end SUB_bms_adapter_GetFullBundleInfos_test_0100";
+}
 } // namespace OHOS
