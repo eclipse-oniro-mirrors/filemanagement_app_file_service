@@ -883,11 +883,11 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_ReportAppFileReady_Test_0002, testin
     int fdNum = 0;
 
     // success
-    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _)).WillOnce(Return(0));
+    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _, _)).WillOnce(Return(0));
     EXPECT_TRUE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo, fdNum)));
 
     // fail
-    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _)).WillOnce(Return(-1));
+    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _, _)).WillOnce(Return(-1));
     EXPECT_FALSE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo2, fdNum)));
 
     // fail
@@ -914,7 +914,7 @@ HWTEST_F(ExtExtensionNewTest, Ext_Extension_ReportAppFileReady_Test_0003, testin
     auto fileInfo = make_shared<AncoCompatibleFileInfo>("", "", sta, true, "");
     int fdNum = 0;
 
-    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _)).WillOnce(Return(0));
+    EXPECT_CALL(*serviceMock_, AppAncoFileReady(_, _, _, _)).WillOnce(Return(0));
     EXPECT_TRUE(SUCCEEDED(extExtension_->ReportAppFileReady(fileInfo, fdNum)));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Extension_ReportAppFileReady_Test_0003";
 }
@@ -2483,6 +2483,39 @@ HWTEST_F(ExtExtensionNewTest, Ext_Runtime_Config_0300, testing::ext::TestSize.Le
     EXPECT_FALSE(config.IsSkipErrno(ENOENT));
     EXPECT_TRUE(config.IsSkipErrno(ERR_NO_PERMISSION));
     GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Runtime_Config_0300";
+}
+
+/**
+ * @tc.number: SUB_Ext_Report_Backup_File_Skip_0100
+ * @tc.name: Ext_Report_Backup_File_Skip_0100
+ * @tc.desc: 命中跳过策略的文件不进入备份清单，避免写入 manage.json 后恢复侧找不到文件
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ExtExtensionNewTest, Ext_Report_Backup_File_Skip_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-begin Ext_Report_Backup_File_Skip_0100";
+    ASSERT_TRUE(extExtension_ != nullptr);
+    ExtRuntimeConfig::GetInstance().LoadSkipErrno({ENOENT});
+
+    struct stat sta {};
+    auto fileInfo = make_shared<FileInfo>("skip_file", "/tmp/skip_file", sta, false);
+    EXPECT_CALL(*funcMock_, open(_, _)).WillRepeatedly([](const char *, int) -> int {
+        errno = ENOENT;
+        return -1;
+    });
+
+    int fdNum = 0;
+    vector<shared_ptr<IFileInfo>> allFiles;
+    vector<shared_ptr<IFileInfo>> tmpFiles;
+    int ret = extExtension_->ReportBackupFile(fileInfo, false, fdNum, allFiles, tmpFiles);
+
+    // 跳过不算失败
+    EXPECT_EQ(ret, ERR_OK);
+    // 不进入备份清单，与写入 manage.json 走同一分支
+    EXPECT_TRUE(allFiles.empty());
+    GTEST_LOG_(INFO) << "ExtExtensionNewTest-end Ext_Report_Backup_File_Skip_0100";
 }
 
 }

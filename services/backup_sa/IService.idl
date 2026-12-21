@@ -99,7 +99,8 @@ interface OHOS.FileManagement.Backup.IService{
     [ipccode 55, ipcincapacity 1024] void AddAncoMovePaths([in] String[] ancoSourcePath, [in] String[] ancoTargetPath,
         [in] StatInfo[] ancoStats);
     [ipccode 56] void StartAncoMove([out] AncoRestoreResult ancoRestoreRes);
-    [ipccode 57] void AppAncoFileReady([in] String fileName, [in] String filePath, [in] boolean needDelete);
+    [ipccode 57, ipcincapacity 1024] void AppAncoFileReady([in] String fileName, [in] String filePath,
+        [in] boolean needDelete, [in] int[] skipErrno);
     [ipccode 58, ipcincapacity 1024] void AddAncoTars([in] String[] tarFiles, [in] long[] tarFileSizes,
         [in] String[] tarFileNames);
     [ipccode 59] void MigrateFile([in] BPathInfo path, [in] String bundleName, [in] String fileName);

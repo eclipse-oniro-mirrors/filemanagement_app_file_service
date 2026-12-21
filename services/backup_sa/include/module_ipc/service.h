@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <set>
 
 #include "b_jsonutil/b_jsonutil.h"
 #include "b_json/b_json_clear_data_config.h"
@@ -88,8 +89,9 @@ public:
         std::map<std::string, std::vector<BJsonUtil::BundleDetailInfo>> &bundleNameDetailMap,
         std::map<std::string, BJsonUtil::BundleSettingInfo> bundleSettingInfos,
         BizScene &scene);
-    
-    ErrCode AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete) override;
+
+    ErrCode AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+        const std::vector<int> &skipErrno) override;
     ErrCode AppFileReadysWithoutFd(const BStringRawData &abnormalfileNamesRD,
                                    const std::vector<int> &errCodes) override;
     ErrCode AppDone(ErrCode errCode) override;
@@ -493,7 +495,7 @@ public:
             HILOGI("Service construct %{public}s cost %{public}lld us", step, elapsed);
             startTime = now;
         };
-        
+
         threadPool_.Start(BConstants::EXTENSION_THREAD_POOL_COUNT);
         logElapsed("threadPool_.Start");
         sendScannendResultThreadPool_.Start(BConstants::SA_THREAD_POOL_COUNT);

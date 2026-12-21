@@ -515,13 +515,42 @@ HWTEST_F(ServiceTest, SUB_Service_AppAncoFileReady_0100, testing::ext::TestSize.
             errno = ERR_NO_PERMISSION;
             return -1;
         }));
-        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false);
+        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false, {});
         EXPECT_EQ(ret, ERR_NO_PERMISSION);
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by AppFileReady.";
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_AppAncoFileReady_0100";
+}
+
+/**
+ * @tc.number: SUB_Service_AppAncoFileReady_0200
+ * @tc.name: SUB_Service_AppAncoFileReady_0200
+ * @tc.desc: 测试配置下发的错误码同样跳过 anco 文件，不上报错误文件
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ServiceTest, SUB_Service_AppAncoFileReady_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_AppAncoFileReady_0200";
+    try {
+        string fileName = "/manage.json";
+        string filePath = "1/manage.json";
+        ASSERT_TRUE(servicePtr_ != nullptr);
+        EXPECT_CALL(*mockEnhanceService, OpenAncoFileReadOnly(_)).WillRepeatedly(Invoke([&](const std::string &) {
+            errno = ENOENT;
+            return -1;
+        }));
+        // 扩展经 IPC 下发需跳过的错误码，命中后直接返回真实错误码，不再上报错误文件
+        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false, {ENOENT});
+        EXPECT_EQ(ret, ENOENT);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by AppAncoFileReady.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_AppAncoFileReady_0200";
 }
 
 /**
@@ -541,7 +570,7 @@ HWTEST_F(ServiceTest, SUB_Service_AppAncoFileReady_0101, testing::ext::TestSize.
         string filePath = "1/manage.json";
         EXPECT_TRUE(servicePtr_ != nullptr);
         servicePtr_->session_ = nullptr;
-        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false);
+        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false, {});
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG));
         servicePtr_->session_ = session_;
     } catch (...) {
@@ -568,7 +597,7 @@ HWTEST_F(ServiceTest, SUB_Service_AppAncoFileReady_0102, testing::ext::TestSize.
         string filePath = "1/manage.json";
         EXPECT_TRUE(servicePtr_ != nullptr);
         EnhanceServiceManager::GetInstance().service_ = nullptr;
-        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false);
+        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false, {});
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG));
         EnhanceServiceManager::GetInstance().service_ = mockEnhanceService;
     } catch (...) {
@@ -598,7 +627,7 @@ HWTEST_F(ServiceTest, SUB_Service_AppAncoFileReady_0103, testing::ext::TestSize.
             errno = ERR_OK;
             return -1;
         }));
-        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false);
+        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false, {});
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG));
     } catch (...) {
         EXPECT_TRUE(false);
@@ -627,7 +656,7 @@ HWTEST_F(ServiceTest, SUB_Service_AppAncoFileReady_0104, testing::ext::TestSize.
             errno = ERR_OK;
             return 100;
         }));
-        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false);
+        auto ret = servicePtr_->AppAncoFileReady(fileName, filePath, false, {});
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG));
     } catch (...) {
         EXPECT_TRUE(false);

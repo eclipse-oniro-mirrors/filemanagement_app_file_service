@@ -78,7 +78,15 @@ const int32_t MAX_FILE_READY_REPORT_TIME = 2;
 const int32_t WAIT_SCANNING_INFO_SEND_TIME = 5;
 const int ERR_SIZE = -1;
 const int32_t MAX_TRY_CLEAR_DISPOSE_NUM = 3;
-const int ERR_NO_PERMISSION = 13;
+
+// 无权限错误码为原有默认跳过项，始终生效
+bool IsSkipErrno(int32_t errCode, const std::vector<int> &skipErrno)
+{
+    if (errCode == BConstants::ERRNO_NO_PERMISSION) {
+        return true;
+    }
+    return std::find(skipErrno.begin(), skipErrno.end(), errCode) != skipErrno.end();
+}
 } // namespace
 
 void Service::AppendBundles(const std::vector<std::string> &bundleNames)
@@ -331,7 +339,8 @@ ErrCode Service::AppFileReadyWithoutFd(const std::string &fileName, int32_t errC
     return AppFileReady(fileName, UniqueFd(INVALID_FD), errCode);
 }
 
-ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete)
+ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+    const std::vector<int> &skipErrno)
 {
     try {
         if (session_ == nullptr) {
@@ -355,8 +364,8 @@ ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string
             errCode = errno;
             HILOGE("open file failed, filename: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(),
                 errCode);
-            if (errCode == ERR_NO_PERMISSION) {
-                HILOGW("noPermissionFile, don't need to backup, path: %{public}s", GetAnonyPath(filePath).c_str());
+            if (IsSkipErrno(errCode, skipErrno)) {
+                HILOGW("skip anco file, path: %{public}s, err: %{public}d", GetAnonyPath(filePath).c_str(), errCode);
                 return errCode;
             }
         }

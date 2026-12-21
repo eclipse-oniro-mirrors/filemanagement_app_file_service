@@ -96,7 +96,8 @@ ErrCode Service::AppFileReadyWithoutFd(const string &fileName, int32_t errCode)
     return BError(BError::Codes::OK);
 }
 
-ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete)
+ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+    const std::vector<int> &skipErrno)
 {
     return BError(BError::Codes::OK);
 }

@@ -96,7 +96,8 @@ ErrCode ServiceProxy::AppFileReadyWithoutFd(const string &fileName, int32_t errC
     return BError(BError::Codes::OK);
 }
 
-ErrCode ServiceProxy::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete)
+ErrCode ServiceProxy::AppAncoFileReady(const std::string &fileName, const std::string &filePath, bool needDelete,
+    const std::vector<int> &skipErrno)
 {
     return BError(BError::Codes::OK);
 }

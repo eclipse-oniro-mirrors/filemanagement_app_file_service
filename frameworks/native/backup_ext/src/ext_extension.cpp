@@ -740,7 +740,9 @@ ErrCode BackupExtExtension::ReportAncoAppFileReady(const string &filename, const
         HILOGE("ServiceClient is null");
         return static_cast<int32_t>(BError::Codes::EXT_CLIENT_IS_NULL);
     }
-    return proxy->AppAncoFileReady(filename, filePath, needDelete);
+    // 需跳过的错误码随 IPC 下发，SA 侧打开 anco 文件失败时复用同一套策略
+    std::set<int32_t> skipErrnoSet = ExtRuntimeConfig::GetInstance().GetSkipErrno();
+    return proxy->AppAncoFileReady(filename, filePath, needDelete, {skipErrnoSet.begin(), skipErrnoSet.end()});
 }
 
 void BackupExtExtension::ProcessReadysInfo(std::vector<std::shared_ptr<IFileInfo>> &allFiles,
@@ -2462,7 +2464,7 @@ ErrCode BackupExtExtension::IncrementalBigFileReady(TarMap &pkgInfo,
         fdNum += BConstants::FILE_AND_MANIFEST_FD_COUNT;
         RefreshTimeInfo(startTime, fdNum);
     }
-    // 白名单命中且打开文件返回 ENOENT 的文件不再上报，直接从待传列表剔除
+    // 命中跳过策略的文件未上报，需从待传列表剔除，避免进入 manage.json
     ClearSkippedFiles(pkgInfo, skippedFiles);
     HILOGI("IncrementalBigFileReady End, skipped:%{public}zu", skippedFiles.size());
     return ret;
