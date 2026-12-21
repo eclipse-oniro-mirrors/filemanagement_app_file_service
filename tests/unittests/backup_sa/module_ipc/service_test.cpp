@@ -1681,4 +1681,68 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateIndexFileReady_0100, testing::ext::Test
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateIndexFileReady_0100";
 }
+
+/**
+ * @tc.number: SUB_Service_GetSkipErrno_0100
+ * @tc.name: SUB_Service_GetSkipErrno_0100
+ * @tc.desc: 测试按待备份应用查询跳过错误码，并把该应用的配置解析为错误码列表
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ServiceTest, SUB_Service_GetSkipErrno_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetSkipErrno_0100";
+    try {
+        ASSERT_TRUE(servicePtr_ != nullptr);
+        const string bundleName = "com.example.a";
+        const string config = R"({"errnoSkipConfig": [{"errno": 2, "bundleNames": ["com.example.a"]}]})";
+        // 查询入参应为待备份应用，而非备份发起方
+        EXPECT_CALL(*mockEnhanceService, GetErrnoSkipConfig(bundleName, _))
+            .WillOnce(Invoke([&config](const std::string &, std::string &out) {
+                out = config;
+                return 0;
+            }));
+        auto skipErrno = servicePtr_->GetSkipErrno(bundleName);
+        ASSERT_EQ(skipErrno.size(), 1U);
+        EXPECT_EQ(skipErrno[0], ENOENT);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetSkipErrno.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetSkipErrno_0100";
+}
+
+/**
+ * @tc.number: SUB_Service_GetSkipErrno_0200
+ * @tc.name: SUB_Service_GetSkipErrno_0200
+ * @tc.desc: 测试读取配置失败或配置无效时返回空列表，由扩展侧保留默认跳过行为
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ */
+HWTEST_F(ServiceTest, SUB_Service_GetSkipErrno_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetSkipErrno_0200";
+    try {
+        ASSERT_TRUE(servicePtr_ != nullptr);
+        const string bundleName = "com.example.b";
+        // 读取配置失败
+        EXPECT_CALL(*mockEnhanceService, GetErrnoSkipConfig(bundleName, _))
+            .WillOnce(Return(-1));
+        EXPECT_TRUE(servicePtr_->GetSkipErrno(bundleName).empty());
+
+        // 读取成功但内容无效
+        EXPECT_CALL(*mockEnhanceService, GetErrnoSkipConfig(bundleName, _))
+            .WillOnce(Invoke([](const std::string &, std::string &out) {
+                out = "{invalid";
+                return 0;
+            }));
+        EXPECT_TRUE(servicePtr_->GetSkipErrno(bundleName).empty());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetSkipErrno.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetSkipErrno_0200";
+}
 } // namespace OHOS::FileManagement::Backup

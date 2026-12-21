@@ -199,13 +199,15 @@ ErrCode Service::StartAncoMove(AncoRestoreResult &ancoRestoreRes)
 std::vector<int> Service::GetSkipErrno(const std::string &bundleName)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (enhanceService == nullptr) {
+        HILOGW("Get errno skip config, enhance service is unavailable");
+        return {};
+    }
     std::string config;
-    auto func = [&](IEnhanceService *enhanceService, const std::string &callerName) {
-        return enhanceService->GetErrnoSkipConfig(callerName, config);
-    };
-    ErrCode ret = ExecuteEnhanceServiceOperationWithAuth(func);
+    ErrCode ret = enhanceService->GetErrnoSkipConfig(bundleName, config);
     if (ret != ERR_OK) {
-        // 取配置失败时返回空列表，扩展侧仍会跳过硬编码的默认错误码
+        // 取配置失败时返回空列表，扩展侧仍会跳过默认错误码
         HILOGE("Get errno skip config failed, ret:%{public}d", ret);
         return {};
     }
