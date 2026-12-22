@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <fcntl.h>
@@ -21,9 +22,15 @@
 #include <message_parcel.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
+#include <utility>
 
 #include "b_error/b_error.h"
 #include "b_session_restore.h"
+#include "b_utils/string_utils.h"
+#include "backup_file.h"
+#include "backup_file_info.h"
+#include "bstring_raw_data.h"
 #include "refbase.h"
 #include "service_reverse.h"
 #include "test_manager.h"
@@ -36,6 +43,11 @@ using namespace testing;
 namespace {
 const string BUNDLE_NAME = "com.example.app2backup";
 const string FILE_NAME = "1.tar";
+
+bool IsFdClosed(int fd)
+{
+    return fcntl(fd, F_GETFD) == -1 && errno == EBADF;
+}
 } // namespace
 
 class ServiceReverseTest : public testing::Test {
@@ -2179,5 +2191,478 @@ HWTEST_F(ServiceReverseTest,
         GTEST_LOG_(INFO) << "ServiceReverseTest-an exception occurred by BackupOnScanningInfo.";
     }
     GTEST_LOG_(INFO) << "ServiceReverseTest-end SUB_backup_ServiceReverse_IncrementalBackupOnScanningInfo_0101";
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupOnFileReadys_0100
+ * @tc.name: SUB_backup_ServiceReverse_BackupOnFileReadys_0100
+ * @tc.desc: 测试批量上报在回调为空时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupOnFileReadys_0100, testing::ext::TestSize.Level1)
+{
+    BSessionBackup::Callbacks callbacks;
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    EXPECT_EQ(service_->BackupOnFileReadys(BUNDLE_NAME, fileNamesRD, {fdPair[0]}, {0}), 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupOnFileReadys_0101
+ * @tc.name: SUB_backup_ServiceReverse_BackupOnFileReadys_0101
+ * @tc.desc: 测试批量上报在会话析构时关闭尚未消费的文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupOnFileReadys_0101, testing::ext::TestSize.Level1)
+{
+    BSessionBackup::Callbacks callbacks;
+    callbacks.onFileReadyBatch = [](const std::vector<BackupFile> &) {};
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    EXPECT_EQ(service_->BackupOnFileReadys(BUNDLE_NAME, fileNamesRD, {fdPair[0]}, {0}), 0);
+    EXPECT_FALSE(IsFdClosed(fdPair[0]));
+    service_ = nullptr;
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupOnFileReadys_0102
+ * @tc.name: SUB_backup_ServiceReverse_BackupOnFileReadys_0102
+ * @tc.desc: 测试批量上报在数组长度不一致时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupOnFileReadys_0102, testing::ext::TestSize.Level1)
+{
+    BSessionBackup::Callbacks callbacks;
+    callbacks.onFileReadyBatch = [](const std::vector<BackupFile> &) {};
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME, "2.tar"})), 0);
+    EXPECT_EQ(service_->BackupOnFileReadys(BUNDLE_NAME, fileNamesRD, {fdPair[0]}, {0}),
+        BError(BError::Codes::SDK_INVAL_ARG).GetCode());
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupOnFileReady_0103
+ * @tc.name: SUB_backup_ServiceReverse_BackupOnFileReady_0103
+ * @tc.desc: 测试备份单文件回调为空时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupOnFileReady_0103, testing::ext::TestSize.Level1)
+{
+    Init(IServiceReverseType::Scenario::BACKUP, 1);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    service_->BackupOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_RestoreOnFileReady_0103
+ * @tc.name: SUB_backup_ServiceReverse_RestoreOnFileReady_0103
+ * @tc.desc: 测试恢复单文件回调为空时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_RestoreOnFileReady_0103, testing::ext::TestSize.Level1)
+{
+    Init(IServiceReverseType::Scenario::RESTORE, 1);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    service_->RestoreOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalBackupOnFileReady_0103
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalBackupOnFileReady_0103
+ * @tc.desc: 测试增量备份单文件回调为空时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalBackupOnFileReady_0103,
+    testing::ext::TestSize.Level1)
+{
+    IncrementalInit(IServiceReverseType::Scenario::BACKUP, 1);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    service_->IncrementalBackupOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], manifestPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    EXPECT_TRUE(IsFdClosed(manifestPair[0]));
+    close(fdPair[1]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalSaBackupOnFileReady_0100
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalSaBackupOnFileReady_0100
+ * @tc.desc: 测试增量 SA 备份回调为空时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalSaBackupOnFileReady_0100,
+    testing::ext::TestSize.Level1)
+{
+    IncrementalInit(IServiceReverseType::Scenario::BACKUP, 1);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    service_->IncrementalSaBackupOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReady_0102
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReady_0102
+ * @tc.desc: 测试增量恢复单文件回调为空时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalRestoreOnFileReady_0102,
+    testing::ext::TestSize.Level1)
+{
+    IncrementalInit(IServiceReverseType::Scenario::RESTORE, 1);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    service_->IncrementalRestoreOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], manifestPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    EXPECT_TRUE(IsFdClosed(manifestPair[0]));
+    close(fdPair[1]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalBackupOnFileReady_0104
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalBackupOnFileReady_0104
+ * @tc.desc: 测试增量备份单文件回调正常接收文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalBackupOnFileReady_0104,
+    testing::ext::TestSize.Level1)
+{
+    IncrementalInit(IServiceReverseType::Scenario::BACKUP);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    service_->IncrementalBackupOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], manifestPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    EXPECT_TRUE(IsFdClosed(manifestPair[0]));
+    close(fdPair[1]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupOnFileReadys_0103
+ * @tc.name: SUB_backup_ServiceReverse_BackupOnFileReadys_0103
+ * @tc.desc: 测试批量上报 flush 时将文件描述符交给批量回调
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupOnFileReadys_0103, testing::ext::TestSize.Level1)
+{
+    std::vector<int> receivedFds;
+    BSessionBackup::Callbacks callbacks;
+    callbacks.onFileReadyBatch = [&receivedFds](const std::vector<BackupFile> &files) {
+        for (const auto &file : files) {
+            receivedFds.push_back(file.fd);
+        }
+    };
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    service_->BackupOnFileReadys(BUNDLE_NAME, fileNamesRD, {fdPair[0]}, {0});
+    service_->BackupOnBundleFinished(0, BUNDLE_NAME);
+    ASSERT_EQ(receivedFds.size(), 1);
+    EXPECT_EQ(receivedFds[0], fdPair[0]);
+    EXPECT_FALSE(IsFdClosed(fdPair[0]));
+    close(fdPair[0]);
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0100
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0100
+ * @tc.desc: 测试增量恢复批量上报 flush 时将文件描述符交给批量回调
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0100,
+    testing::ext::TestSize.Level1)
+{
+    std::vector<std::pair<int, int>> received;
+    BIncrementalRestoreSession::Callbacks callbacks;
+    callbacks.onFileReadyBatch = [&received](const std::vector<BackupFile> &files) {
+        for (const auto &file : files) {
+            received.emplace_back(file.fd, file.manifestFd);
+        }
+    };
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    std::vector<FileOpenResult> openResults;
+    openResults.emplace_back(0, UniqueFd(fdPair[0]), UniqueFd(manifestPair[0]));
+    service_->IncrementalRestoreOnFileReadys(BUNDLE_NAME, fileNamesRD, openResults);
+    service_->IncrementalRestoreOnBundleFinished(0, BUNDLE_NAME);
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(received[0].first, fdPair[0]);
+    EXPECT_EQ(received[0].second, manifestPair[0]);
+    EXPECT_FALSE(IsFdClosed(fdPair[0]));
+    close(fdPair[0]);
+    close(fdPair[1]);
+    close(manifestPair[0]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0101
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0101
+ * @tc.desc: 测试增量恢复批量回调为空时由 FileOpenResult 关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0101,
+    testing::ext::TestSize.Level1)
+{
+    IncrementalInit(IServiceReverseType::Scenario::RESTORE, 1);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    {
+        std::vector<FileOpenResult> openResults;
+        openResults.emplace_back(0, UniqueFd(fdPair[0]), UniqueFd(manifestPair[0]));
+        service_->IncrementalRestoreOnFileReadys(BUNDLE_NAME, fileNamesRD, openResults);
+    }
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    EXPECT_TRUE(IsFdClosed(manifestPair[0]));
+    close(fdPair[1]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0102
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0102
+ * @tc.desc: 测试增量恢复批量上报在会话析构时关闭待处理文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalRestoreOnFileReadys_0102,
+    testing::ext::TestSize.Level1)
+{
+    BIncrementalRestoreSession::Callbacks callbacks;
+    callbacks.onFileReadyBatch = [](const std::vector<BackupFile> &) {};
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    std::vector<FileOpenResult> openResults;
+    openResults.emplace_back(0, UniqueFd(fdPair[0]), UniqueFd(manifestPair[0]));
+    service_->IncrementalRestoreOnFileReadys(BUNDLE_NAME, fileNamesRD, openResults);
+    EXPECT_FALSE(IsFdClosed(fdPair[0]));
+    service_ = nullptr;
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    EXPECT_TRUE(IsFdClosed(manifestPair[0]));
+    close(fdPair[1]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupFileFdsHelper_0100
+ * @tc.name: SUB_backup_ServiceReverse_BackupFileFdsHelper_0100
+ * @tc.desc: 测试文件描述符关闭辅助函数对重复值与 manifestFd 的处理
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupFileFdsHelper_0100, testing::ext::TestSize.Level1)
+{
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    CloseFileDescriptors({fdPair[0], fdPair[0], -1});
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+
+    int fdPair2[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair2), 0);
+    BackupFile file;
+    file.fd = fdPair2[0];
+    file.manifestFd = fdPair2[0];
+    CloseBackupFileFds({file});
+    EXPECT_TRUE(IsFdClosed(fdPair2[0]));
+    close(fdPair2[1]);
+
+    int fdPair3[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair3), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    BackupFile file2;
+    file2.fd = fdPair3[0];
+    file2.manifestFd = manifestPair[0];
+    CloseBackupFileFds({file2});
+    EXPECT_TRUE(IsFdClosed(fdPair3[0]));
+    EXPECT_TRUE(IsFdClosed(manifestPair[0]));
+    close(fdPair3[1]);
+    close(manifestPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupFileFdHolder_0100
+ * @tc.name: SUB_backup_ServiceReverse_BackupFileFdHolder_0100
+ * @tc.desc: 测试批次描述符持有器的释放与析构关闭
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupFileFdHolder_0100, testing::ext::TestSize.Level1)
+{
+    int fdPair[2] = {-1, -1};
+    int manifestPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    ASSERT_EQ(pipe(manifestPair), 0);
+    BackupFile file;
+    file.fd = fdPair[0];
+    file.manifestFd = manifestPair[0];
+    {
+        BackupFileFdHolder holder({file});
+        holder.Release();
+        EXPECT_FALSE(IsFdClosed(fdPair[0]));
+        EXPECT_FALSE(IsFdClosed(manifestPair[0]));
+    }
+    EXPECT_FALSE(IsFdClosed(fdPair[0]));
+    close(fdPair[0]);
+    close(manifestPair[0]);
+
+    int fdPair2[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair2), 0);
+    file.fd = fdPair2[0];
+    file.manifestFd = -1;
+    {
+        BackupFileFdHolder holder({file});
+    }
+    EXPECT_TRUE(IsFdClosed(fdPair2[0]));
+    close(fdPair2[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_BackupOnFileReadys_0104
+ * @tc.name: SUB_backup_ServiceReverse_BackupOnFileReadys_0104
+ * @tc.desc: 测试批量上报在错误码数组长度不一致时关闭文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_BackupOnFileReadys_0104, testing::ext::TestSize.Level1)
+{
+    BSessionBackup::Callbacks callbacks;
+    callbacks.onFileReadyBatch = [](const std::vector<BackupFile> &) {};
+    service_ = new ServiceReverse(callbacks);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    BStringRawData fileNamesRD;
+    ASSERT_EQ(fileNamesRD.Marshalling(StringUtils::StringVectorSerialize({FILE_NAME})), 0);
+    EXPECT_EQ(service_->BackupOnFileReadys(BUNDLE_NAME, fileNamesRD, {fdPair[0]}, {0, 0}),
+        BError(BError::Codes::SDK_INVAL_ARG).GetCode());
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
+}
+
+/**
+ * @tc.number: SUB_backup_ServiceReverse_IncrementalSaBackupOnFileReady_0101
+ * @tc.name: SUB_backup_ServiceReverse_IncrementalSaBackupOnFileReady_0101
+ * @tc.desc: 测试增量 SA 备份回调正常接收文件描述符
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(ServiceReverseTest, SUB_backup_ServiceReverse_IncrementalSaBackupOnFileReady_0101,
+    testing::ext::TestSize.Level1)
+{
+    IncrementalInit(IServiceReverseType::Scenario::BACKUP);
+    ASSERT_NE(service_, nullptr);
+    int fdPair[2] = {-1, -1};
+    ASSERT_EQ(pipe(fdPair), 0);
+    service_->IncrementalSaBackupOnFileReady(BUNDLE_NAME, FILE_NAME, fdPair[0], 0);
+    EXPECT_TRUE(IsFdClosed(fdPair[0]));
+    close(fdPair[1]);
 }
 } // namespace OHOS::FileManagement::Backup
