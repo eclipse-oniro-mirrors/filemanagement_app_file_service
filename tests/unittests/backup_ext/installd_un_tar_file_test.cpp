@@ -402,10 +402,15 @@ HWTEST_F(InstalldUnTarFileTest, Installd_Un_Tar_File_OwnerAndOctal_0200, testing
     EXPECT_EQ(newGid, 400U + UID_GID_OFFSET);
     EXPECT_EQ(FixUpOwnerDirFile(APP_ID_START + 1, APP_ID_START + 2, 500, newGid), 500U);
     EXPECT_EQ(newGid, APP_ID_START + 2);
+    EXPECT_EQ(FixUpOwnerDirFile(APP_ID_START + 10, APP_ID_START, 500, newGid), 500U);
+    EXPECT_EQ(newGid, static_cast<gid_t>(APP_ID_START));
 
+    EXPECT_EQ(ParseOctalStr(nullptr, 5), 0);
     EXPECT_EQ(ParseOctalStr("  17x", 5), 15);
     EXPECT_EQ(ParseOctalStr("xyz", 3), 0);
     EXPECT_EQ(ParseOctalStr("777", 1), 7);
+    const char nonNullBuf[3] = {'7', '5', '5'};
+    EXPECT_EQ(ParseOctalStr(nonNullBuf, sizeof(nonNullBuf)), 0755);
 }
 
 HWTEST_F(InstalldUnTarFileTest, Installd_Un_Tar_File_HeaderValidation_0200, testing::ext::TestSize.Level1)
@@ -487,6 +492,12 @@ HWTEST_F(InstalldUnTarFileTest, Installd_Un_Tar_File_LongNameAndLink_0200, testi
     info.fileSize = PATH_MAX_LEN;
     unTarFile.HandleGnuLongName(&path, isSkip, info);
     EXPECT_EQ(path.longName, nullptr);
+
+    info.fileSize = (1LL << 32) + 10;
+    unTarFile.HandleGnuLongName(&path, isSkip, info);
+    EXPECT_EQ(path.longName, nullptr);
+    unTarFile.HandleGnuLongLink(&path, isSkip, info);
+    EXPECT_EQ(path.longLink, nullptr);
 }
 
 HWTEST_F(InstalldUnTarFileTest, Installd_Un_Tar_File_ReadWriteAndSwitch_0200, testing::ext::TestSize.Level1)
