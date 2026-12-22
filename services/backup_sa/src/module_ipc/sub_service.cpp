@@ -1226,8 +1226,10 @@ ErrCode Service::GetBackupDataSize(bool isPreciseScan, const std::vector<BIncrem
             return BError(BError::Codes::SA_INVAL_ARG, "verify caller failed");
         }
         const int userId = GetUserIdDefault();
-        BundleMgrAdapter::CreatBackupEnv(bundleNameList, userId);
-        CyclicSendScannedInfo(isPreciseScan, bundleNameList, std::move(counterHelper));
+        std::vector<BIncrementalData> safeList = bundleNameList;
+        ResetIncrementalDataFds(safeList);
+        BundleMgrAdapter::CreatBackupEnv(safeList, userId);
+        CyclicSendScannedInfo(isPreciseScan, std::move(safeList), std::move(counterHelper));
         return BError(BError::Codes::OK);
     } catch (...) {
         return BError(BError::Codes::SA_INVAL_ARG);

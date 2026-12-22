@@ -2670,4 +2670,39 @@ HWTEST_F(ServiceTest, SUB_Service_GetCurUsrDispBundleName_0000, testing::ext::Te
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetCurUsrDispBundleName_0000";
 }
 
+/**
+ * @tc.number: SUB_Service_GetBackupDataSize_0100
+ * @tc.name: SUB_Service_GetBackupDataSize_0100
+ * @tc.desc: 测试 GetBackupDataSize 关闭未消费的 manifestFd
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceTest, SUB_Service_GetBackupDataSize_0100, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetBackupDataSize_0100";
+    try {
+        BIncrementalData data;
+        data.bundleName = BUNDLE_NAME;
+        data.manifestFd = std::make_shared<UniqueFd>(open("/dev/null", O_RDONLY));
+        int32_t fd = data.GetManifestFd();
+        ASSERT_GE(fd, 0);
+        vector<BIncrementalData> bundleNameList = {data};
+        data.manifestFd.reset();
+        auto session_ = service->session_;
+        service->session_ = nullptr;
+        auto ret = service->GetBackupDataSize(true, bundleNameList);
+        service->session_ = session_;
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        bundleNameList.clear();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetBackupDataSize_0100.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetBackupDataSize_0100";
+}
+
 #include "sub_service_ex_test.cpp"

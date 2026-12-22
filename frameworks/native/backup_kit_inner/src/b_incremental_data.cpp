@@ -29,7 +29,11 @@ bool BIncrementalData::Marshalling(Parcel &parcel) const
         return false;
     }
     auto msgParcel = static_cast<MessageParcel *>(&parcel);
-    msgParcel->WriteFileDescriptor(manifestFd);
+    int32_t manifestFdValue = GetManifestFd();
+    if (manifestFdValue >= 0 && !msgParcel->WriteFileDescriptor(manifestFdValue)) {
+        HILOGE("Failed to write manifest fd");
+        return false;
+    }
     return true;
 }
 
@@ -41,7 +45,8 @@ bool BIncrementalData::ReadFromParcel(Parcel &parcel)
         return false;
     }
     auto msgParcel = static_cast<MessageParcel *>(&parcel);
-    manifestFd = msgParcel->ReadFileDescriptor();
+    int32_t fd = msgParcel->ReadFileDescriptor();
+    manifestFd = fd >= 0 ? std::make_shared<UniqueFd>(fd) : nullptr;
     return true;
 }
 

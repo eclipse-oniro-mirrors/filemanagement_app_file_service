@@ -1279,7 +1279,12 @@ int32_t SvcSessionManager::GetIncrementalManifestFd(const string &bundleName)
         HILOGE("BackupExtNameMap can not find bundle %{public}s", bundleName.c_str());
         return BConstants::INVALID_FD_NUM;
     }
-    return it->second.manifestFd;
+    if (!it->second.manifestFd) {
+        return BConstants::INVALID_FD_NUM;
+    }
+    int32_t manifestFd = it->second.manifestFd->Release();
+    it->second.manifestFd = nullptr;
+    return manifestFd;
 }
 
 int64_t SvcSessionManager::GetLastIncrementalTime(const string &bundleName)

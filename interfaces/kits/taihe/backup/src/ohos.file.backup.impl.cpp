@@ -652,7 +652,8 @@ public:
             BIncrementalData data;
             data.bundleName = std::string(it->incrementalBackupTime.bundleName);
             data.lastIncrementalTime = it->incrementalBackupTime.lastIncrementalTime;
-            data.manifestFd = it->fileManifestData.manifestFd;
+            data.manifestFd = OHOS::FileManagement::Backup::DuplicateManifestFd(
+                it->fileManifestData.manifestFd);
             if (it->backupParams.parameters.has_value())
             {
                 data.backupParameters = std::string(it->backupParams.parameters.value());
@@ -687,7 +688,8 @@ public:
             BIncrementalData data;
             data.bundleName = std::string(it->incrementalBackupTime.bundleName);
             data.lastIncrementalTime = it->incrementalBackupTime.lastIncrementalTime;
-            data.manifestFd = it->fileManifestData.manifestFd;
+            data.manifestFd = OHOS::FileManagement::Backup::DuplicateManifestFd(
+                it->fileManifestData.manifestFd);
             if (it->backupParams.parameters.has_value())
             {
                 data.backupParameters = std::string(it->backupParams.parameters.value());

@@ -13,8 +13,10 @@
  * limitations under the License.
  */
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <string>
+#include <unistd.h>
 
 #include "accesstoken_kit_mock.h"
 #include "app_gallery_dispose_proxy_mock.h"

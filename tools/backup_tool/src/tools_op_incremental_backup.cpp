@@ -334,7 +334,8 @@ static int32_t Init(const string &pathCapFile, const vector<string>& bundleNames
             throw BError(BError::Codes::TOOL_INVAL_ARG, generic_category().message(errno));
         }
         tmpPath = tmpPath + string(BConstants::BACKUP_TOOL_MANIFEST).append(".rp");
-        data.manifestFd = open(tmpPath.data(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+        data.manifestFd = std::make_shared<UniqueFd>(
+            open(tmpPath.data(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP));
     }
     ctx->SetBundleFinishedCount(bundleNames.size());
     int ret = ctx->session_->AppendBundles(ctx->lastIncrementalData);

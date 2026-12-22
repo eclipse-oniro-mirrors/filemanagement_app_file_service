@@ -77,11 +77,13 @@ std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env en
                 return {false, {}};
             }
             IncrementalBackupData data(element);
-            backupData.emplace_back(data.bundleName,
-                                    data.lastIncrementalTime,
-                                    data.manifestFd,
-                                    data.parameters,
-                                    data.priority);
+            BIncrementalData incrementalData;
+            incrementalData.bundleName = data.bundleName;
+            incrementalData.lastIncrementalTime = data.lastIncrementalTime;
+            incrementalData.manifestFd = DuplicateManifestFd(data.manifestFd);
+            incrementalData.backupParameters = data.parameters;
+            incrementalData.backupPriority = data.priority;
+            backupData.emplace_back(std::move(incrementalData));
         }
     }
     return {true, backupData};

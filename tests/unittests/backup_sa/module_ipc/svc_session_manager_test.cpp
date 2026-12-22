@@ -15,13 +15,16 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <string>
+#include <unistd.h>
 
 #include "b_error/b_error.h"
 #include "b_json/b_json_entity_ext_manage.h"
 #include "ext_extension_mock.h"
 #include "file_ex.h"
+#include "message_parcel.h"
 #include "module_ipc/service.h"
 #include "module_ipc/svc_session_manager.h"
 #include "service_reverse_mock.h"
@@ -1922,7 +1925,7 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_GetIncrementalManifestFd_0
     sessionManagerPtr_->impl_.backupExtNameMap.clear();
     sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
     ret = sessionManagerPtr_->GetIncrementalManifestFd(BUNDLE_NAME);
-    EXPECT_TRUE(ret == 0);
+    EXPECT_TRUE(ret == BConstants::INVALID_FD_NUM);
     GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_GetIncrementalManifestFd_0100";
 }
 

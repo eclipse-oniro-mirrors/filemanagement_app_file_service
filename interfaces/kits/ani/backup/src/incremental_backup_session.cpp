@@ -130,7 +130,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         return false;
     }
     data.lastIncrementalTime = lastIncrementalTime;
-    data.manifestFd = manifestFd;
+    data.manifestFd = DuplicateManifestFd(manifestFd);
     data.backupPriority = backupPriority;
     return true;
 }
