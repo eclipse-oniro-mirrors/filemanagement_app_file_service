@@ -87,18 +87,27 @@ static bool IsAllDigits(const string &str, size_t start, size_t end)
     return true;
 }
 
-static void HandlePaxKvPair(const string &key, const string &value,
-    FileStatInfo &info, string &longName, int &err)
+namespace {
+struct PaxParseContext {
+    FileStatInfo &info;
+    string longName {};
+};
+
+struct PaxReadContext {
+    FILE *file;
+    string content {};
+    size_t pos = 0;
+};
+} // namespace
+
+static void HandlePaxKvPair(const string &key, const string &value, PaxParseContext &ctx)
 {
     if (key == "path") {
-        longName = value;
-        err = ERR_OK;
+        ctx.longName = value;
     } else if (key == "mtime") {
-        ParsePaxTimeValue(value, info.mtime, info.mtimeNsec);
-        err = ERR_OK;
+        ParsePaxTimeValue(value, ctx.info.mtime, ctx.info.mtimeNsec);
     } else if (key == "atime") {
-        ParsePaxTimeValue(value, info.atime, info.atimeNsec);
-        err = ERR_OK;
+        ParsePaxTimeValue(value, ctx.info.atime, ctx.info.atimeNsec);
     }
 }
 
@@ -850,7 +859,7 @@ static bool ParsePaxRecordPrefix(const string &content, size_t pos, size_t lenEn
 }
 
 static bool HandlePaxRecord(const string &content, size_t valuePos, size_t valueLen,
-    FileStatInfo &info, string &longName, int &err)
+    PaxParseContext &ctx)
 {
     if (valuePos > content.size() || valueLen > content.size() - valuePos) {
         return false;
@@ -867,12 +876,11 @@ static bool HandlePaxRecord(const string &content, size_t valuePos, size_t value
     }
     string key = kvPair.substr(0, eqPos);
     string value = kvPair.substr(eqPos + 1);
-    HandlePaxKvPair(key, value, info, longName, err);
+    HandlePaxKvPair(key, value, ctx);
     return true;
 }
 
-static bool ParseSingleBlockPax(const string &content, FileStatInfo &info, string &longName,
-    int &err, uint32_t &recLen, uint32_t &allLen, bool &isLongName, size_t &parsedRecords)
+static bool ParseSingleBlockPax(const string &content, PaxParseContext &ctx, uint32_t &recLen, uint32_t &allLen)
 {
     size_t pos = 0;
     while (pos < BLOCK_SIZE) {
@@ -885,7 +893,6 @@ static bool ParseSingleBlockPax(const string &content, FileStatInfo &info, strin
                 HILOGE("Invalid pax block: missing space delimiter.");
                 return false;
             }
-            isLongName = true;
             allLen = BLOCK_SIZE + BLOCK_SIZE;
             return true;
         }
@@ -895,33 +902,31 @@ static bool ParseSingleBlockPax(const string &content, FileStatInfo &info, strin
         }
         allLen = static_cast<uint32_t>(pos) + recLen;
         if (allLen > BLOCK_SIZE) {
-            isLongName = true;
             return true;
         }
-        if (!HandlePaxRecord(content, lenEnd + 1, recLen - prefixAndSpaceLen, info, longName, err)) {
+        if (!HandlePaxRecord(content, lenEnd + 1, recLen - prefixAndSpaceLen, ctx)) {
             return false;
         }
-        ++parsedRecords;
         pos += recLen;
     }
-    return true;
+    return pos > 0;
 }
 
-static bool InitPaxContent(uint32_t allLen, string &content, size_t &curSize, FILE *tarFilePtr)
+static bool InitPaxContent(uint32_t allLen, PaxReadContext &reader)
 {
-    off_t curPos = ftello(tarFilePtr);
+    off_t curPos = ftello(reader.file);
     if (curPos < static_cast<off_t>(BLOCK_SIZE)) {
         HILOGE("ftello failed");
         return false;
     }
-    if (fseeko(tarFilePtr, curPos - static_cast<off_t>(BLOCK_SIZE), SEEK_SET) != 0) {
+    if (fseeko(reader.file, curPos - static_cast<off_t>(BLOCK_SIZE), SEEK_SET) != 0) {
         HILOGE("fseeko failed");
         return false;
     }
     uint32_t blockCnt = (allLen + BLOCK_SIZE - 1) / BLOCK_SIZE;
-    curSize = static_cast<size_t>(blockCnt) * BLOCK_SIZE;
-    content.assign(curSize, '\0');
-    auto readCnt = fread(&content[0], 1, curSize, tarFilePtr);
+    size_t curSize = static_cast<size_t>(blockCnt) * BLOCK_SIZE;
+    reader.content.assign(curSize, '\0');
+    auto readCnt = fread(&reader.content[0], 1, curSize, reader.file);
     if (readCnt < curSize) {
         HILOGE("Parsing tar file completed, read data count is less then block size.");
         return false;
@@ -929,55 +934,53 @@ static bool InitPaxContent(uint32_t allLen, string &content, size_t &curSize, FI
     return true;
 }
 
-static bool TryReadNextPaxBlock(string &content, size_t &curSize, FILE *tarFilePtr)
+static bool TryReadNextPaxBlock(PaxReadContext &reader)
 {
+    size_t curSize = reader.content.size();
     if (curSize + BLOCK_SIZE > MAX_PAX_BLOCK_SIZE) {
         return false;
     }
-    content.resize(curSize + BLOCK_SIZE, '\0');
-    if (fread(&content[curSize], 1, BLOCK_SIZE, tarFilePtr) < BLOCK_SIZE) {
+    reader.content.resize(curSize + BLOCK_SIZE, '\0');
+    if (fread(&reader.content[curSize], 1, BLOCK_SIZE, reader.file) < BLOCK_SIZE) {
         return false;
     }
-    curSize += BLOCK_SIZE;
     return true;
 }
 
-static bool ExpandPaxContent(string &content, size_t neededEnd, size_t &curSize, FILE *tarFilePtr)
+static bool ExpandPaxContent(PaxReadContext &reader, size_t neededEnd)
 {
     if (neededEnd > MAX_PAX_BLOCK_SIZE) {
         return false;
     }
+    size_t curSize = reader.content.size();
     size_t extraBytes = ((neededEnd + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE - curSize;
-    content.resize(curSize + extraBytes, '\0');
-    if (fread(&content[curSize], 1, extraBytes, tarFilePtr) < extraBytes) {
+    reader.content.resize(curSize + extraBytes, '\0');
+    if (fread(&reader.content[curSize], 1, extraBytes, reader.file) < extraBytes) {
         return false;
     }
-    curSize += extraBytes;
     return true;
 }
 
-static bool ParseExpandedPaxRecord(string &content, size_t &pos, size_t lenEnd, size_t &curSize,
-    FILE *tarFilePtr, FileStatInfo &info, string &longName, int &err)
+static bool ParseExpandedPaxRecord(PaxReadContext &reader, size_t lenEnd, PaxParseContext &ctx)
 {
     uint32_t curRecLen = 0;
     size_t prefixAndSpaceLen = 0;
-    if (!ParsePaxRecordPrefix(content, pos, lenEnd, curRecLen, prefixAndSpaceLen)) {
+    if (!ParsePaxRecordPrefix(reader.content, reader.pos, lenEnd, curRecLen, prefixAndSpaceLen)) {
         return false;
     }
-    if (curRecLen > curSize - pos &&
-        !ExpandPaxContent(content, pos + curRecLen, curSize, tarFilePtr)) {
+    if (curRecLen > reader.content.size() - reader.pos &&
+        !ExpandPaxContent(reader, reader.pos + curRecLen)) {
         return false;
     }
-    if (!HandlePaxRecord(content, lenEnd + 1, curRecLen - prefixAndSpaceLen, info, longName, err)) {
+    if (!HandlePaxRecord(reader.content, lenEnd + 1, curRecLen - prefixAndSpaceLen, ctx)) {
         return false;
     }
-    pos += curRecLen;
+    reader.pos += curRecLen;
     return true;
 }
 
 std::tuple<int, std::string> UntarFile::ParsePaxBlock(FileStatInfo &info)
 {
-    int err = DEFAULT_ERR;
     char block[BLOCK_SIZE] = {0};
     if (tarFilePtr_ == nullptr) {
         HILOGE("tarFilePtr_ is null");
@@ -986,23 +989,20 @@ std::tuple<int, std::string> UntarFile::ParsePaxBlock(FileStatInfo &info)
     auto readCnt = fread(block, 1, BLOCK_SIZE, tarFilePtr_);
     if (readCnt < BLOCK_SIZE) {
         HILOGE("Parsing tar file completed, read data count is less then block size.");
-        return {err, ""};
+        return {DEFAULT_ERR, ""};
     }
     string content(block, BLOCK_SIZE);
-    string longName = "";
+    PaxParseContext ctx {info};
     uint32_t recLen = 0;
     uint32_t allLen = 0;
-    bool isLongName = false;
-    size_t parsedRecords = 0;
-    bool parseOk = ParseSingleBlockPax(content, info, longName, err, recLen, allLen, isLongName, parsedRecords);
-    if (isLongName) {
+    if (!ParseSingleBlockPax(content, ctx, recLen, allLen)) {
+        return {DEFAULT_ERR, ""};
+    }
+    if (allLen > BLOCK_SIZE) {
         HILOGI("is long name");
         return GetLongName(recLen, allLen, info);
     }
-    if (!parseOk || parsedRecords == 0) {
-        return {DEFAULT_ERR, ""};
-    }
-    return {ERR_OK, longName};
+    return {ERR_OK, ctx.longName};
 }
 
 void UntarFile::CheckLongName(std::string longName, FileStatInfo &info)
@@ -1016,43 +1016,30 @@ void UntarFile::CheckLongName(std::string longName, FileStatInfo &info)
 std::tuple<int, std::string> UntarFile::GetLongName(uint32_t recLen, uint32_t allLen, FileStatInfo &info)
 {
     (void)recLen;
-    int err = DEFAULT_ERR;
     if (allLen == 0 || allLen > MAX_PAX_BLOCK_SIZE) {
         HILOGE("Invalid pax total length %{public}u", allLen);
-        return {err, ""};
+        return {DEFAULT_ERR, ""};
     }
-    string content;
-    size_t curSize = 0;
-    if (!InitPaxContent(allLen, content, curSize, tarFilePtr_)) {
-        return {err, ""};
+    PaxReadContext reader {tarFilePtr_};
+    if (!InitPaxContent(allLen, reader)) {
+        return {DEFAULT_ERR, ""};
     }
-    string longName = "";
-    size_t pos = 0;
-    bool parseFailed = false;
-    size_t parsedRecords = 0;
-    while (pos < curSize) {
-        if (content[pos] == '\0') {
-            break;
-        }
-        size_t lenEnd = content.find(' ', pos);
+    PaxParseContext ctx {info};
+    while (reader.pos < reader.content.size() && reader.content[reader.pos] != '\0') {
+        size_t lenEnd = reader.content.find(' ', reader.pos);
         if (lenEnd == string::npos) {
-            if (!IsAllDigits(content, pos, curSize) ||
-                !TryReadNextPaxBlock(content, curSize, tarFilePtr_)) {
-                parseFailed = true;
-                break;
+            if (!IsAllDigits(reader.content, reader.pos, reader.content.size()) || !TryReadNextPaxBlock(reader)) {
+                return {DEFAULT_ERR, ""};
             }
             continue;
         }
-        if (!ParseExpandedPaxRecord(content, pos, lenEnd, curSize, tarFilePtr_,
-            info, longName, err)) {
-            parseFailed = true;
-            break;
+        if (!ParseExpandedPaxRecord(reader, lenEnd, ctx)) {
+            return {DEFAULT_ERR, ""};
         }
-        ++parsedRecords;
     }
-    if (parseFailed || parsedRecords == 0) {
+    if (reader.pos == 0) {
         return {DEFAULT_ERR, ""};
     }
-    return {ERR_OK, longName};
+    return {ERR_OK, ctx.longName};
 }
 } // namespace OHOS::FileManagement::Backup
