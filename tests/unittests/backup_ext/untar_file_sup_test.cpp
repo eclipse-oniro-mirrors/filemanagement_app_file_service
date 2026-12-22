@@ -1447,14 +1447,33 @@ HWTEST_F(UntarFileSupTest, SUB_Untar_File_DealFileTag_0300, testing::ext::TestSi
     GTEST_LOG_(INFO) << "UntarFileSupTest-end SUB_Untar_File_DealFileTag_0300";
 }
 
-static void MockSinglePaxBlock(LibraryFuncMock *funcMock, std::function<void(char *)> fillBlock)
+static constexpr size_t PAX_PADDING_OFFSET = 32;
+static constexpr size_t PAX_BLOCK_COUNT = 2;
+static constexpr size_t TWO_BLOCK_SIZE = BLOCK_SIZE * PAX_BLOCK_COUNT;
+
+static void MockPaxRead(LibraryFuncMock *funcMock, const string &data, size_t readSize)
 {
-    EXPECT_CALL(*funcMock, fread(_, 1, BLOCK_SIZE, _))
-        .WillOnce(WithArgs<0>(Invoke([fillBlock = std::move(fillBlock)](void *buff) -> size_t {
-            (void)memset_s(buff, BLOCK_SIZE, 0, BLOCK_SIZE);
-            fillBlock(reinterpret_cast<char *>(buff));
-            return BLOCK_SIZE;
+    ASSERT_LE(data.size(), readSize);
+    string padded = data;
+    padded.resize(readSize, '\0');
+    EXPECT_CALL(*funcMock, fread(_, 1, readSize, _))
+        .WillOnce(WithArgs<0>(Invoke([block = std::move(padded)](void *buff) -> size_t {
+            if (memcpy_s(buff, block.size(), block.data(), block.size()) != EOK) {
+                ADD_FAILURE() << "Failed to copy mock PAX data";
+                return 0;
+            }
+            return block.size();
         })));
+}
+
+static void MockTwoPaxBlocks(LibraryFuncMock *funcMock, const string &data)
+{
+    ASSERT_GT(data.size(), BLOCK_SIZE);
+    ASSERT_LT(data.size(), TWO_BLOCK_SIZE);
+    MockPaxRead(funcMock, data.substr(0, BLOCK_SIZE), BLOCK_SIZE);
+    EXPECT_CALL(*funcMock, ftello(_)).WillOnce(Return(TWO_BLOCK_SIZE));
+    EXPECT_CALL(*funcMock, fseeko(_, BLOCK_SIZE, SEEK_SET)).WillOnce(Return(0));
+    MockPaxRead(funcMock, data, TWO_BLOCK_SIZE);
 }
 
 static void CheckMalformedPaxRecords(LibraryFuncMock *funcMock)
@@ -1474,9 +1493,7 @@ static void CheckMalformedPaxRecords(LibraryFuncMock *funcMock)
     };
     for (const auto &rec : malformedRecords) {
         FileStatInfo info;
-        MockSinglePaxBlock(funcMock, [&rec](char *buf) {
-            (void)memcpy_s(buf, BLOCK_SIZE, rec.data(), rec.size());
-        });
+        MockPaxRead(funcMock, rec, BLOCK_SIZE);
         auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
         EXPECT_EQ(err, DEFAULT_ERR) << "Should reject malformed record: " << rec;
         EXPECT_TRUE(longName.empty());
@@ -1486,7 +1503,7 @@ static void CheckMalformedPaxRecords(LibraryFuncMock *funcMock)
 static void CheckEmptyPaxBlock(LibraryFuncMock *funcMock)
 {
     FileStatInfo info;
-    MockSinglePaxBlock(funcMock, [](char *buf) { buf[32] = ' '; });
+    MockPaxRead(funcMock, string(PAX_PADDING_OFFSET, '\0') + " ", BLOCK_SIZE);
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, DEFAULT_ERR);
     EXPECT_TRUE(longName.empty());
@@ -1495,11 +1512,10 @@ static void CheckEmptyPaxBlock(LibraryFuncMock *funcMock)
 static void CheckPaxTrailingPadding(LibraryFuncMock *funcMock)
 {
     FileStatInfo info;
-    MockSinglePaxBlock(funcMock, [](char *buf) {
-        const string validRec = "10 path=a\n";
-        (void)memcpy_s(buf, BLOCK_SIZE, validRec.data(), validRec.size());
-        buf[32] = ' ';
-    });
+    string padded = "10 path=a\n";
+    padded.resize(PAX_PADDING_OFFSET, '\0');
+    padded += ' ';
+    MockPaxRead(funcMock, padded, BLOCK_SIZE);
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, ERR_OK);
     EXPECT_EQ(longName, "a\n");
@@ -1508,10 +1524,7 @@ static void CheckPaxTrailingPadding(LibraryFuncMock *funcMock)
 static void CheckPaxSecondRecordInvalid(LibraryFuncMock *funcMock)
 {
     FileStatInfo info;
-    MockSinglePaxBlock(funcMock, [](char *buf) {
-        const string twoRecs = "10 path=a\n1 x=y\n";
-        (void)memcpy_s(buf, BLOCK_SIZE, twoRecs.data(), twoRecs.size());
-    });
+    MockPaxRead(funcMock, "10 path=a\n1 x=y\n", BLOCK_SIZE);
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, DEFAULT_ERR);
     EXPECT_TRUE(longName.empty());
@@ -1519,18 +1532,18 @@ static void CheckPaxSecondRecordInvalid(LibraryFuncMock *funcMock)
 
 static void CheckPaxSingleBlockLongRecord(LibraryFuncMock *funcMock)
 {
+    constexpr time_t EXPECTED_MTIME = 1500000000;
+    constexpr long EXPECTED_NSEC = 250000000L;
     FileStatInfo info;
     const string body(440, 'x');
     const string singleBlockLongRec = "450 path=" + body + "\n23 mtime=1500000000.25\n";
     ASSERT_LT(singleBlockLongRec.size(), BLOCK_SIZE);
-    MockSinglePaxBlock(funcMock, [&singleBlockLongRec](char *buf) {
-        (void)memcpy_s(buf, BLOCK_SIZE, singleBlockLongRec.data(), singleBlockLongRec.size());
-    });
+    MockPaxRead(funcMock, singleBlockLongRec, BLOCK_SIZE);
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, ERR_OK);
     EXPECT_EQ(longName, body + "\n");
-    EXPECT_EQ(info.mtime, 1500000000);
-    EXPECT_EQ(info.mtimeNsec, 250000000L);
+    EXPECT_EQ(info.mtime, EXPECTED_MTIME);
+    EXPECT_EQ(info.mtimeNsec, EXPECTED_NSEC);
 }
 
 /**
@@ -1545,6 +1558,10 @@ static void CheckPaxSingleBlockLongRecord(LibraryFuncMock *funcMock)
 HWTEST_F(UntarFileSupTest, SUB_Untar_File_ParsePaxBlock_0100, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "UntarFileSupTest-begin SUB_Untar_File_ParsePaxBlock_0100";
+    // File operations are mocked, but ParsePaxBlock requires a non-null stream.
+    auto &stream = UntarFile::GetInstance().tarFilePtr_;
+    FILE *previousStream = stream;
+    stream = stdin;
     // 1. 各种非法/过小长度前缀 (曾经触发 UBSan sub-overflow / add-overflow / mul-overflow / OOM)
     CheckMalformedPaxRecords(funcMock.get());
     // 2. 全零空块或首字节 '\0' 后混入空格 ' '
@@ -1555,6 +1572,7 @@ HWTEST_F(UntarFileSupTest, SUB_Untar_File_ParsePaxBlock_0100, testing::ext::Test
     CheckPaxSecondRecordInvalid(funcMock.get());
     // 5. 单块内 > 434 字节但 <= 512 字节的合法记录 + 非9位小数时间戳，无需跨块误读第二块
     CheckPaxSingleBlockLongRecord(funcMock.get());
+    stream = previousStream;
     GTEST_LOG_(INFO) << "UntarFileSupTest-end SUB_Untar_File_ParsePaxBlock_0100";
 }
 
@@ -1572,51 +1590,25 @@ static void CheckGetLongNameInvalidArgs(LibraryFuncMock *funcMock)
 
 static void CheckGetLongNameCrossBlock(LibraryFuncMock *funcMock)
 {
+    constexpr time_t EXPECTED_MTIME = 1700000000;
+    constexpr long EXPECTED_NSEC = 123456789L;
     const string longBody(550, 'p');
     const string multiPax = "30 mtime=1700000000.123456789\n560 path=" + longBody + "\n";
-    ASSERT_GT(multiPax.size(), BLOCK_SIZE);
-    ASSERT_LT(multiPax.size(), BLOCK_SIZE * 2);
-    vector<char> twoBlocks(BLOCK_SIZE * 2, '\0');
-    ASSERT_EQ(memcpy_s(twoBlocks.data(), twoBlocks.size(), multiPax.data(), multiPax.size()), EOK);
+    MockTwoPaxBlocks(funcMock, multiPax);
     FileStatInfo info;
-    EXPECT_CALL(*funcMock, fread(_, 1, BLOCK_SIZE, _))
-        .WillOnce(WithArgs<0>(Invoke([&twoBlocks](void *buff) -> size_t {
-            (void)memcpy_s(buff, BLOCK_SIZE, twoBlocks.data(), BLOCK_SIZE);
-            return BLOCK_SIZE;
-        })));
-    EXPECT_CALL(*funcMock, ftello(_)).WillOnce(Return(BLOCK_SIZE * 2));
-    EXPECT_CALL(*funcMock, fseeko(_, BLOCK_SIZE, SEEK_SET)).WillOnce(Return(0));
-    EXPECT_CALL(*funcMock, fread(_, 1, BLOCK_SIZE * 2, _))
-        .WillOnce(WithArgs<0>(Invoke([&twoBlocks](void *buff) -> size_t {
-            (void)memcpy_s(buff, BLOCK_SIZE * 2, twoBlocks.data(), BLOCK_SIZE * 2);
-            return BLOCK_SIZE * 2;
-        })));
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, ERR_OK);
     EXPECT_EQ(longName, longBody + "\n");
-    EXPECT_EQ(info.mtime, 1700000000);
-    EXPECT_EQ(info.mtimeNsec, 123456789L);
+    EXPECT_EQ(info.mtime, EXPECTED_MTIME);
+    EXPECT_EQ(info.mtimeNsec, EXPECTED_NSEC);
 }
 
 static void CheckGetLongNameBadSecondRecord(LibraryFuncMock *funcMock)
 {
     const string longBody(520, 'q');
     const string badMultiPax = "530 path=" + longBody + "\n1 a=b\n";
-    vector<char> twoBlocks(BLOCK_SIZE * 2, '\0');
-    ASSERT_EQ(memcpy_s(twoBlocks.data(), twoBlocks.size(), badMultiPax.data(), badMultiPax.size()), EOK);
+    MockTwoPaxBlocks(funcMock, badMultiPax);
     FileStatInfo info;
-    EXPECT_CALL(*funcMock, fread(_, 1, BLOCK_SIZE, _))
-        .WillOnce(WithArgs<0>(Invoke([&twoBlocks](void *buff) -> size_t {
-            (void)memcpy_s(buff, BLOCK_SIZE, twoBlocks.data(), BLOCK_SIZE);
-            return BLOCK_SIZE;
-        })));
-    EXPECT_CALL(*funcMock, ftello(_)).WillOnce(Return(BLOCK_SIZE * 2));
-    EXPECT_CALL(*funcMock, fseeko(_, BLOCK_SIZE, SEEK_SET)).WillOnce(Return(0));
-    EXPECT_CALL(*funcMock, fread(_, 1, BLOCK_SIZE * 2, _))
-        .WillOnce(WithArgs<0>(Invoke([&twoBlocks](void *buff) -> size_t {
-            (void)memcpy_s(buff, BLOCK_SIZE * 2, twoBlocks.data(), BLOCK_SIZE * 2);
-            return BLOCK_SIZE * 2;
-        })));
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, DEFAULT_ERR);
     EXPECT_TRUE(longName.empty());
@@ -1634,12 +1626,17 @@ static void CheckGetLongNameBadSecondRecord(LibraryFuncMock *funcMock)
 HWTEST_F(UntarFileSupTest, SUB_Untar_File_GetLongName_0100, testing::ext::TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "UntarFileSupTest-begin SUB_Untar_File_GetLongName_0100";
+    // File operations are mocked, but ParsePaxBlock requires a non-null stream.
+    auto &stream = UntarFile::GetInstance().tarFilePtr_;
+    FILE *previousStream = stream;
+    stream = stdin;
     // 1. GetLongName 非法总长度与 ftello 边界
     CheckGetLongNameInvalidArgs(funcMock.get());
     // 2. 合法跨两块 (1024 字节) 的 PAX 记录解析
     CheckGetLongNameCrossBlock(funcMock.get());
     // 3. 跨块 GetLongName 中第二条记录 recLen 小于前缀+空格字节数 -> 安全返回错误且不下溢
     CheckGetLongNameBadSecondRecord(funcMock.get());
+    stream = previousStream;
     GTEST_LOG_(INFO) << "UntarFileSupTest-end SUB_Untar_File_GetLongName_0100";
 }
 
