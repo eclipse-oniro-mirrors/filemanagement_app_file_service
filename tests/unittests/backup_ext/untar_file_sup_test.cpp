@@ -1532,8 +1532,8 @@ static void CheckPaxSecondRecordInvalid(LibraryFuncMock *funcMock)
 
 static void CheckPaxSingleBlockLongRecord(LibraryFuncMock *funcMock)
 {
-    constexpr time_t EXPECTED_MTIME = 1500000000;
-    constexpr long EXPECTED_NSEC = 250000000L;
+    constexpr time_t expectedMtime = 1500000000;
+    constexpr long expectedNsec = 250000000L;
     FileStatInfo info;
     const string body(440, 'x');
     const string singleBlockLongRec = "450 path=" + body + "\n23 mtime=1500000000.25\n";
@@ -1542,8 +1542,8 @@ static void CheckPaxSingleBlockLongRecord(LibraryFuncMock *funcMock)
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, ERR_OK);
     EXPECT_EQ(longName, body + "\n");
-    EXPECT_EQ(info.mtime, EXPECTED_MTIME);
-    EXPECT_EQ(info.mtimeNsec, EXPECTED_NSEC);
+    EXPECT_EQ(info.mtime, expectedMtime);
+    EXPECT_EQ(info.mtimeNsec, expectedNsec);
 }
 
 /**
@@ -1590,8 +1590,8 @@ static void CheckGetLongNameInvalidArgs(LibraryFuncMock *funcMock)
 
 static void CheckGetLongNameCrossBlock(LibraryFuncMock *funcMock)
 {
-    constexpr time_t EXPECTED_MTIME = 1700000000;
-    constexpr long EXPECTED_NSEC = 123456789L;
+    constexpr time_t expectedMtime = 1700000000;
+    constexpr long expectedNsec = 123456789L;
     const string longBody(550, 'p');
     const string multiPax = "30 mtime=1700000000.123456789\n560 path=" + longBody + "\n";
     MockTwoPaxBlocks(funcMock, multiPax);
@@ -1599,8 +1599,8 @@ static void CheckGetLongNameCrossBlock(LibraryFuncMock *funcMock)
     auto [err, longName] = UntarFile::GetInstance().ParsePaxBlock(info);
     EXPECT_EQ(err, ERR_OK);
     EXPECT_EQ(longName, longBody + "\n");
-    EXPECT_EQ(info.mtime, EXPECTED_MTIME);
-    EXPECT_EQ(info.mtimeNsec, EXPECTED_NSEC);
+    EXPECT_EQ(info.mtime, expectedMtime);
+    EXPECT_EQ(info.mtimeNsec, expectedNsec);
 }
 
 static void CheckGetLongNameBadSecondRecord(LibraryFuncMock *funcMock)
