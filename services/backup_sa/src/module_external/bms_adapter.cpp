@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2025 Huawei Device Co., Ltd.
+ * Copyright (c) 2023-2026 Huawei Device Co., Ltd.
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,6 +17,8 @@
 #include "module_external/sms_adapter.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <refbase.h>
@@ -29,6 +31,8 @@
 #include "b_json/b_json_entity_extension_config.h"
 #include "b_resources/b_constants.h"
 #include "b_sa/b_sa_utils.h"
+#include "b_utils/bundle_fingerprint.h"
+#include "b_utils/bundle_log_reporter.h"
 #include "bundle_mgr_client.h"
 #include "filemgmt_libhilog.h"
 #include "install_param.h"
@@ -54,6 +58,12 @@ const string EXTERNAL_FILE_HAP = "com.ohos.UserFile.ExternalFileManager";
 const string APP_GALLERY_BUNDLE_NAME = "const.appgallery.shaderowner.bundlename";
 const int E_ERR = -1;
 const vector<string> dataDir = {"app", "local", "distributed", "database", "cache"};
+// 包名日志按处理结果分类，集中定义以避免调用处字符串拼写不一致
+const char *const BUNDLE_LOG_CATEGORY_SUCCESS = "success";
+const char *const BUNDLE_LOG_CATEGORY_TWIN_APP = "twinApp";
+const char *const BUNDLE_LOG_CATEGORY_INVALID_NAME = "invalidName";
+const char *const BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP = "unsupportedApp";
+const char *const BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP = "notAllowBackup";
 } // namespace
 
 static sptr<AppExecFwk::IBundleMgr> GetBundleManager()
@@ -407,38 +417,33 @@ vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForIncrement
 
     vector<BIncrementalData> bundleNames;
     vector<BJsonEntityCaps::BundleInfo> bundleInfos;
-    size_t skippedBundleCount = 0;
-    HILOGI("End get installedBundles count is:%{public}zu", installedBundles.size());
+    BundleLogReporter bundleLog(__FUNCTION__, true);
     for (const auto &installedBundle : installedBundles) {
         if (installedBundle.applicationInfo.codePath == HAP_CODE_PATH ||
             installedBundle.applicationInfo.codePath == LINUX_HAP_CODE_PATH) {
-            HILOGI("Unsupported applications, name : %{public}s", installedBundle.name.data());
-            skippedBundleCount++;
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP, installedBundle.name);
             continue;
         }
         if (installedBundle.appIndex > 0) {
-            HILOGI("Current bundle %{public}s is a twin application, index = %{public}d",
-                installedBundle.name.c_str(), installedBundle.appIndex);
             std::string bundleNameIndexInfo = BJsonUtil::BuildBundleNameIndexInfo(installedBundle.name,
                 installedBundle.appIndex);
             RefreshBundleIncrementalData(bundleNameIndexInfo, bundleNames, extraIncreData);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_TWIN_APP, installedBundle.name);
             continue;
         }
         auto [allToBackup, fullBackupOnly, extName, restoreDeps, supportScene, extraInfo, requireCompatibility] =
             GetAllowAndExtName(installedBundle.extensionInfos);
         if (!allToBackup) {
-            HILOGI("Skip incremental bundle stats because backup is not allowed or no valid backup config was found, "
-                "bundleName:%{public}s", installedBundle.name.c_str());
-            skippedBundleCount++;
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP, installedBundle.name);
             bundleInfos.emplace_back(BJsonEntityCaps::BundleInfo {installedBundle.name, installedBundle.appIndex,
                 installedBundle.versionCode, installedBundle.versionName, 0, 0, allToBackup, fullBackupOnly,
                 requireCompatibility, extName, restoreDeps, supportScene, extraInfo});
             continue;
         }
         RefreshBundleIncrementalData(installedBundle.name, bundleNames, extraIncreData);
+        bundleLog.Emit(BUNDLE_LOG_CATEGORY_SUCCESS, installedBundle.name);
     }
-    HILOGI("Incremental bundle scan finished, scanned count:%{public}zu, skipped count:%{public}zu",
-        installedBundles.size(), skippedBundleCount);
+    bundleLog.Report();
     auto bundleInfosNew = BundleMgrAdapter::GetBundleInfosForIncremental(bundleNames, userId);
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosNew.begin(), bundleInfosNew.end(), back_inserter(bundleInfos));
@@ -458,35 +463,38 @@ vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetFullBundleInfos(int32_t
     }
     vector<string> bundleNames;
     vector<BJsonEntityCaps::BundleInfo> bundleInfos;
-    HILOGI("End get installedBundles count is:%{public}zu", installedBundles.size());
+    BundleLogReporter bundleLog(__FUNCTION__, true);
     for (const auto &installedBundle : installedBundles) {
         if (installedBundle.name.empty()) {
             HILOGE("Current bundle name is invalid");
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_INVALID_NAME, installedBundle.name);
             continue;
         }
         if (installedBundle.applicationInfo.codePath == HAP_CODE_PATH ||
             installedBundle.applicationInfo.codePath == LINUX_HAP_CODE_PATH) {
-            HILOGI("Unsupported applications, name : %{public}s", installedBundle.name.data());
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP, installedBundle.name);
             continue;
         }
         if (installedBundle.appIndex > 0) {
-            HILOGI("Current bundle %{public}s is a twin application", installedBundle.name.c_str());
             std::string bundleNameIndexInfo = BJsonUtil::BuildBundleNameIndexInfo(installedBundle.name,
                 installedBundle.appIndex);
             bundleNames.emplace_back(bundleNameIndexInfo);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_TWIN_APP, installedBundle.name);
             continue;
         }
         auto [allToBackup, fullBackupOnly, extName, restoreDeps, supportScene, extraInfo, requireCompatibility] =
             GetAllowAndExtName(installedBundle.extensionInfos);
         if (!allToBackup) {
-            HILOGD("Not allToBackup, bundleName = %{public}s", installedBundle.name.data());
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP, installedBundle.name);
             bundleInfos.emplace_back(BJsonEntityCaps::BundleInfo {installedBundle.name, installedBundle.appIndex,
                 installedBundle.versionCode, installedBundle.versionName, 0, 0, allToBackup, fullBackupOnly,
                 requireCompatibility, extName, restoreDeps, supportScene, extraInfo});
             continue;
         }
         bundleNames.emplace_back(installedBundle.name);
+        bundleLog.Emit(BUNDLE_LOG_CATEGORY_SUCCESS, installedBundle.name);
     }
+    bundleLog.Report();
     auto bundleInfosNew = BundleMgrAdapter::GetBundleInfos(bundleNames, userId);
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosNew.begin(), bundleInfosNew.end(), back_inserter(bundleInfos));
@@ -652,26 +660,24 @@ std::vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForLoca
     }
     vector<string> bundleNames;
     vector<BJsonEntityCaps::BundleInfo> bundleInfos;
-    HILOGI("End get installedBundles count is:%{public}zu", installedBundles.size());
+    BundleLogReporter bundleLog(__FUNCTION__, true);
     for (auto const &installedBundle : installedBundles) {
         if (installedBundle.applicationInfo.codePath == HAP_CODE_PATH ||
             installedBundle.applicationInfo.codePath == LINUX_HAP_CODE_PATH) {
-            HILOGI("Unsupported applications, name : %{public}s", installedBundle.name.data());
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_UNSUPPORTED_APP, installedBundle.name);
             continue;
         }
         if (installedBundle.appIndex > 0) {
-            HILOGI("Current bundle %{public}s is a twin application, index = %{public}d",
-                installedBundle.name.c_str(), installedBundle.appIndex);
             std::string bundleNameIndexInfo = BJsonUtil::BuildBundleNameIndexInfo(installedBundle.name,
                 installedBundle.appIndex);
             bundleNames.emplace_back(bundleNameIndexInfo);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_TWIN_APP, installedBundle.name);
             continue;
         }
         auto [allToBackup, fullBackupOnly, extName, restoreDeps, supportScene, extraInfo, requireCompatibility] =
             GetAllowAndExtName(installedBundle.extensionInfos);
         if (!allToBackup) {
-            HILOGD("Not allToBackup, bundleName = %{public}s, appIndex = %{public}d",
-                installedBundle.name.c_str(), installedBundle.appIndex);
+            bundleLog.Emit(BUNDLE_LOG_CATEGORY_NOT_ALLOW_BACKUP, installedBundle.name);
             continue;
         }
         bundleInfos.emplace_back(BJsonEntityCaps::BundleInfo {
@@ -679,7 +685,9 @@ std::vector<BJsonEntityCaps::BundleInfo> BundleMgrAdapter::GetBundleInfosForLoca
                                  installedBundle.versionCode, installedBundle.versionName,
                                  0, 0, allToBackup, fullBackupOnly, requireCompatibility,
                                  extName, restoreDeps, supportScene, extraInfo});
+        bundleLog.Emit(BUNDLE_LOG_CATEGORY_SUCCESS, installedBundle.name);
     }
+    bundleLog.Report();
     auto bundleInfosIndex = GetBundleInfosForIndex(bundleNames, userId);
     auto bundleInfosSA = BundleMgrAdapter::GetBundleInfosForSA();
     copy(bundleInfosIndex.begin(), bundleInfosIndex.end(), back_inserter(bundleInfos));
