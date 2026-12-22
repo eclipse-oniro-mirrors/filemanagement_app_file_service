@@ -110,6 +110,7 @@ ErrCode MigrateManager::HandleBackup(bool isClearData, const string &bundleName)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     isClearData_ = isClearData;
+    isStopped_.store(false);
     curScenario_ = BackupType::FULL_BACKUP;
     AsyncTaskBackup(bundleName);
     return BError(BError::Codes::OK);
@@ -198,14 +199,17 @@ ErrCode MigrateManager::CreateDefaultTask(const string &bundleName)
     }
 }
 
-void MigrateManager::WaitToSendFd(std::chrono::system_clock::time_point &startTime, int &fdSendNum)
+bool MigrateManager::WaitToSendFd(std::chrono::system_clock::time_point &startTime, int &fdSendNum)
 {
     HILOGD("WaitToSendFd Begin");
     {
         std::unique_lock<std::mutex> lock(startSendMutex_);
-        startSendFdRateCon_.wait(lock, [this] { return sendRate_ > 0; });
+        startSendFdRateCon_.wait(lock, [this] { return isStopped_.load() || sendRate_ > 0; });
+        if (isStopped_.load()) {
+            return false;
+        }
         if (fdSendNum < sendRate_) {
-            return;
+            return true;
         }
         HILOGI(
             "current time fd num is max rate, bundle name:%{public}s, rate:%{public}d", bundleName_.c_str(), sendRate_);
@@ -222,11 +226,16 @@ void MigrateManager::WaitToSendFd(std::chrono::system_clock::time_point &startTi
         HILOGW("current fd send num exceeds one second");
     }
     HILOGD("WaitToSendFd End");
+    return true;
 }
 
 ErrCode MigrateManager::UpdateFdSendRate(const std::string &bundleName, int32_t sendRate)
 {
     try {
+        if (sendRate < 0) {
+            HILOGE("Invalid sendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
+            return BError(BError::Codes::SA_INVAL_ARG).GetCode();
+        }
         HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
         {
             std::lock_guard<std::mutex> lock(startSendMutex_);
@@ -258,7 +267,10 @@ void MigrateManager::DoBackupTask(const std::string &bundleName)
     auto startTime = std::chrono::system_clock::now();
     while (!GetScanInstance(bundleName)->IsProcessCompleted() || GetScanInstance(bundleName)->HasFileReady()) {
         GetScanInstance(bundleName)->WaitForFiles();
-        WaitToSendFd(startTime, fdNum);
+        if (!WaitToSendFd(startTime, fdNum)) {
+            HILOGI("stop sending fd, bundleName:%{public}s", bundleName.c_str());
+            break;
+        }
         std::shared_ptr<IFileInfo> fileInfo = GetScanInstance(bundleName)->GetFileInfo();
         if (fileInfo == nullptr) {
             HILOGE("Get null file info!!");

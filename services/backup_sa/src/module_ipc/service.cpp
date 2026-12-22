@@ -1605,12 +1605,7 @@ ErrCode Service::UpdateDefaultAppSendRate(const std::string &bundleName, int32_t
 
 ErrCode Service::UpdateNormalAppSendRate(const std::string &bundleName, int32_t sendRate, bool &result)
 {
-    ErrCode ret = VerifySendRateParam();
-    if (ret != ERR_OK) {
-        HILOGE("Verify sendRate param failed, bundleName:%{public}s", bundleName.c_str());
-        result = false;
-        return ret;
-    }
+    ErrCode ret = ERR_OK;
     std::shared_ptr<ExtensionMutexInfo> mutexPtr = GetExtensionMutex(bundleName);
     if (mutexPtr == nullptr) {
         result = false;
@@ -1654,6 +1649,21 @@ ErrCode Service::UpdateSendRate(const std::string &bundleName, int32_t sendRate,
         return BError(BError::Codes::SA_INVAL_ARG);
     }
     CounterHelper counterHelper(session_, __PRETTY_FUNCTION__);
+    ErrCode ret = VerifySendRateParam();
+    if (ret != ERR_OK) {
+        HILOGE("Verify sendRate param failed, bundleName:%{public}s", bundleName.c_str());
+        result = false;
+        return ret;
+    }
+    if (sendRate < 0) {
+        HILOGE("Invalid sendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
+        result = false;
+        return BError(BError::Codes::SA_INVAL_ARG);
+    }
+    if (sendRate > BConstants::MAX_FD_SEND_RATE) {
+        HILOGI("sendRate is too large, %{public}d", sendRate);
+        sendRate = BConstants::MAX_FD_SEND_RATE;
+    }
     if (defaultAppManager_->IsDefaultBundle(bundleName)) {
         return UpdateDefaultAppSendRate(bundleName, sendRate, result);
     }

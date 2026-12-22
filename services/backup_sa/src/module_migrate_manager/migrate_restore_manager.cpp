@@ -63,6 +63,11 @@ ErrCode MigrateManager::HandleRestore(bool isClearData)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     try {
+        {
+            std::lock_guard<std::mutex> lock(startSendMutex_);
+            isStopped_.store(true);
+        }
+        startSendFdRateCon_.notify_all();
         isClearData_ = isClearData;
         curScenario_ = BackupType::FULL_RESTORE;
         return ERR_OK;
