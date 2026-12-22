@@ -376,7 +376,8 @@ static bool InitTarFileInfo(const char *buff, FILE *filePtr, TarFileInfo &tarFil
     }
     tarFileInfo.fileBlockCnt = (tarFileInfo.fileSize + BLOCK_SIZE - 1) / BLOCK_SIZE;
     if (tarFileInfo.fileBlockCnt > LLONG_MAX / BLOCK_SIZE) {
-        LOGE("File block count overflow, fileSize: %{public}llu", (unsigned long long)tarFileInfo.fileSize);
+        LOGE("File block count overflow, fileSize: %{public}llu",
+             static_cast<unsigned long long>(tarFileInfo.fileSize));
         return false;
     }
     tarFileInfo.pos = ftello(filePtr);
