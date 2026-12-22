@@ -368,10 +368,8 @@ void UnTarFile::HandleSymType(ParseTarPath *parseTarPath, bool &isSkip, bool &is
     }
 }
 
-bool UnTarFile::ProcessTarBlock(char *buff, EParseType type, ParseTarPath *parseTarPath, bool &isSkip, bool &isSoftLink)
+static bool InitTarFileInfo(const char *buff, FILE *filePtr, TarFileInfo &tarFileInfo)
 {
-    TarHeader *tarHeader = (TarHeader *)buff;
-    TarFileInfo tarFileInfo = {};
     tarFileInfo.fileSize = ParseOctalStr(buff + TSIZE_BASE, TSIZE_LEN);
     if (tarFileInfo.fileSize < 0) {
         tarFileInfo.fileSize = 0;
@@ -381,7 +379,17 @@ bool UnTarFile::ProcessTarBlock(char *buff, EParseType type, ParseTarPath *parse
         LOGE("File block count overflow, fileSize: %{public}llu", (unsigned long long)tarFileInfo.fileSize);
         return false;
     }
-    tarFileInfo.pos = ftello(FilePtr);
+    tarFileInfo.pos = ftello(filePtr);
+    return true;
+}
+
+bool UnTarFile::ProcessTarBlock(char *buff, EParseType type, ParseTarPath *parseTarPath, bool &isSkip, bool &isSoftLink)
+{
+    TarHeader *tarHeader = (TarHeader *)buff;
+    TarFileInfo tarFileInfo = {};
+    if (!InitTarFileInfo(buff, FilePtr, tarFileInfo)) {
+        return false;
+    }
     switch (tarHeader->typeflag) {
         case SPLIT_START_TYPE:
         case SPLIT_END_TYPE:
