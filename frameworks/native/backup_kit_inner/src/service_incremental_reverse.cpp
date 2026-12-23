@@ -32,11 +32,15 @@ void ServiceReverse::FlushPendingIncrementalFiles()
         files = std::move(pendingIncrementalFiles_);
         HILOGI("FlushPendingIncrementalFiles %{public}zu ok", files.size());
     }
-    if (!files.empty() && callbacksIncrementalRestore_.onFileReadyBatch) {
-        callbacksIncrementalRestore_.onFileReadyBatch(files);
+    if (!files.empty()) {
+        if (callbacksIncrementalRestore_.onFileReadyBatch) {
+            callbacksIncrementalRestore_.onFileReadyBatch(files);
+        } else {
+            CloseBackupFileFds(files);
+        }
     }
 }
- 
+
 void ServiceReverse::AddIncrementalFileToBatch(const std::string &bundleName,
                                                const std::vector<std::string> &fileNames,
                                                const std::vector<FileOpenResult> &openResults)
@@ -68,24 +72,27 @@ ErrCode ServiceReverse::IncrementalBackupOnFileReady(const std::string &bundleNa
                                                      int manifestFd,
                                                      int32_t errCode)
 {
+    UniqueFd ownedFd(fd);
+    UniqueFd ownedManifestFd(manifestFd);
     if (scenario_ != Scenario::BACKUP || !callbacksIncrementalBackup_.onFileReady) {
         HILOGE("Error scenario or callback is nullptr, scenario = %{public}d", scenario_);
         return BError(BError::Codes::OK);
     }
     BFileInfo bFileInfo(bundleName, fileName, 0);
-    callbacksIncrementalBackup_.onFileReady(bFileInfo, UniqueFd(fd), UniqueFd(manifestFd), errCode);
+    callbacksIncrementalBackup_.onFileReady(bFileInfo, std::move(ownedFd), std::move(ownedManifestFd), errCode);
     return BError(BError::Codes::OK);
 }
 
 ErrCode ServiceReverse::IncrementalSaBackupOnFileReady(const std::string &bundleName, const std::string &fileName,
                                                        int fd, int32_t errCode)
 {
+    UniqueFd ownedFd(fd);
     if (scenario_ != Scenario::BACKUP || !callbacksIncrementalBackup_.onFileReady) {
         HILOGE("Error scenario or callback is nullptr, scenario = %{public}d", scenario_);
         return BError(BError::Codes::OK);
     }
     BFileInfo bFileInfo(bundleName, fileName, 0);
-    callbacksIncrementalBackup_.onFileReady(bFileInfo, UniqueFd(fd), UniqueFd(INVALID_FD), errCode);
+    callbacksIncrementalBackup_.onFileReady(bFileInfo, std::move(ownedFd), UniqueFd(INVALID_FD), errCode);
     return BError(BError::Codes::OK);
 }
 
@@ -207,12 +214,14 @@ ErrCode ServiceReverse::IncrementalRestoreOnFileReady(const std::string &bundleN
                                                       int manifestFd,
                                                       int32_t errCode)
 {
+    UniqueFd ownedFd(fd);
+    UniqueFd ownedManifestFd(manifestFd);
     if (scenario_ != Scenario::RESTORE || !callbacksIncrementalRestore_.onFileReady) {
         HILOGE("Error scenario or callback is nullptr, scenario = %{public}d", scenario_);
         return BError(BError::Codes::OK);
     }
     BFileInfo bFileInfo(bundleName, fileName, 0);
-    callbacksIncrementalRestore_.onFileReady(bFileInfo, UniqueFd(fd), UniqueFd(manifestFd), errCode);
+    callbacksIncrementalRestore_.onFileReady(bFileInfo, std::move(ownedFd), std::move(ownedManifestFd), errCode);
     return BError(BError::Codes::OK);
 }
 

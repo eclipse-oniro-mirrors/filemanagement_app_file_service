@@ -30,8 +30,12 @@ void ServiceReverse::FlushPendingFiles()
         files = std::move(pendingFiles_);
         HILOGI("FlushPendingFiles %{public}zu ok", files.size());
     }
-    if (!files.empty() && callbacksBackup_.onFileReadyBatch) {
-        callbacksBackup_.onFileReadyBatch(files);
+    if (!files.empty()) {
+        if (callbacksBackup_.onFileReadyBatch) {
+            callbacksBackup_.onFileReadyBatch(files);
+        } else {
+            CloseBackupFileFds(files);
+        }
     }
 }
 
@@ -67,12 +71,13 @@ ErrCode ServiceReverse::BackupOnFileReady(const std::string &bundleName,
                                           int fd,
                                           int32_t errCode)
 {
+    UniqueFd ownedFd(fd);
     if (scenario_ != Scenario::BACKUP || !callbacksBackup_.onFileReady) {
         HILOGE("Error scenario or callback is nullptr, scenario = %{public}d", scenario_);
         return BError(BError::Codes::OK);
     }
     BFileInfo bFileInfo(bundleName, fileName, 0);
-    callbacksBackup_.onFileReady(bFileInfo, UniqueFd(fd), errCode);
+    callbacksBackup_.onFileReady(bFileInfo, std::move(ownedFd), errCode);
     return BError(BError::Codes::OK);
 }
 
@@ -194,12 +199,13 @@ ErrCode ServiceReverse::RestoreOnFileReady(const std::string &bundleName,
                                            int32_t errCode)
 {
     HILOGD("begin, bundleName is:%{public}s", bundleName.c_str());
+    UniqueFd ownedFd(fd);
     if (scenario_ != Scenario::RESTORE || !callbacksRestore_.onFileReady) {
         HILOGE("Error scenario or callback is nullptr, scenario = %{public}d", scenario_);
         return BError(BError::Codes::OK);
     }
     BFileInfo bFileInfo(bundleName, fileName, 0);
-    callbacksRestore_.onFileReady(bFileInfo, UniqueFd(fd), errCode);
+    callbacksRestore_.onFileReady(bFileInfo, std::move(ownedFd), errCode);
     return BError(BError::Codes::OK);
 }
 
@@ -224,16 +230,23 @@ ErrCode ServiceReverse::BackupOnFileReadys(const std::string &bundleName,
 {
     if (scenario_ != Scenario::BACKUP || !callbacksBackup_.onFileReadyBatch) {
         HILOGE("Error scenario or callback is nullptr, scenario = %{public}d", scenario_);
+        CloseFileDescriptors(fds);
         return BError(BError::Codes::OK);
     }
     std::string serializedData;
     fileNamesRD.Unmarshalling(serializedData);
     auto fileNames = StringUtils::StringVectorDeserialize(serializedData);
+    if (fileNames.size() != fds.size() || fileNames.size() != errCodes.size()) {
+        HILOGE("Inconsistent array lengths, fileNames: %{public}zu, fds: %{public}zu, errCodes: %{public}zu",
+               fileNames.size(), fds.size(), errCodes.size());
+        CloseFileDescriptors(fds);
+        return BError(BError::Codes::SDK_INVAL_ARG);
+    }
     std::vector<int> manifestFds(fileNames.size(), INVALID_FD);
     AddFileToBatch(bundleName, fileNames, fds, manifestFds, errCodes);
     return BError(BError::Codes::OK);
 }
- 
+
 ErrCode ServiceReverse::BackupOnFileReadysWithoutFd(const std::string &bundleName,
                                                     const BStringRawData &fileNamesRD,
                                                     const std::vector<int> &errCodes)
@@ -287,5 +300,13 @@ ServiceReverse::ServiceReverse(BSessionBackup::Callbacks callbacks)
 ServiceReverse::ServiceReverse(BSessionRestore::Callbacks callbacks)
     : scenario_(Scenario::RESTORE), callbacksRestore_(callbacks)
 {
+}
+
+ServiceReverse::~ServiceReverse()
+{
+    std::lock_guard<std::mutex> lock(addBatchLock_);
+    std::lock_guard<std::mutex> incrementalLock(addIncrementalBatchLock_);
+    CloseBackupFileFds(pendingFiles_);
+    CloseBackupFileFds(pendingIncrementalFiles_);
 }
 } // namespace OHOS::FileManagement::Backup

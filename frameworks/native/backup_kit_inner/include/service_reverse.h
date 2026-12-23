@@ -96,9 +96,9 @@ public:
     ErrCode IncrementalRestoreOnFileReadys(const std::string &bundleName,
                                            const BStringRawData &fileNamesRD,
                                            const std::vector<FileOpenResult> &openResults) override;
- 
+
     ErrCode SetBatchSize(uint32_t size) override;
- 
+
     ErrCode BackupOnFileReadysWithoutFd(const std::string &bundleName,
                                         const BStringRawData &fileNamesRD,
                                         const std::vector<int> &errCodes) override;
@@ -113,7 +113,7 @@ public:
     explicit ServiceReverse(BSessionBackup::Callbacks callbacks);
     explicit ServiceReverse(BIncrementalBackupSession::Callbacks callbacks);
     explicit ServiceReverse(BIncrementalRestoreSession::Callbacks callbacks);
-    ~ServiceReverse() override = default;
+    ~ServiceReverse() override;
 
 private:
     void FlushPendingFiles();

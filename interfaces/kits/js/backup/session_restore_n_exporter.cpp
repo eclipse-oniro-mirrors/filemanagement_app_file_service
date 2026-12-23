@@ -23,6 +23,7 @@
 #include "b_ohos/startup/backup_para.h"
 #include "b_resources/b_constants.h"
 #include "b_sa/b_sa_utils.h"
+#include "backup_file.h"
 #include "backup_kit_inner.h"
 #include "filemgmt_libhilog.h"
 #include "service_proxy.h"
@@ -87,52 +88,106 @@ static void OnFileReadySheet(weak_ptr<GeneralCallbacks> pCallbacks, const BFileI
     callbacks->onFileReady.ThreadSafeSchedule(cbCompl);
 }
 
+static NVal MakeFileBatchErr(napi_env env)
+{
+    NError error(BError(BError::Codes::SDK_INVAL_ARG, "Failed to build restore file batch").GetCode());
+    return {env, error.GetNapiErr(env)};
+}
+
+static napi_value BuildFileObject(napi_env env, const BackupFile &file)
+{
+    napi_value jsFile = NVal::CreateObject(env).val_;
+    if (jsFile == nullptr) {
+        HILOGE("Failed to create object for bundle %{public}s", file.bundleName.c_str());
+        return nullptr;
+    }
+    napi_status status = napi_set_named_property(env, jsFile, BConstants::BUNDLE_NAME.c_str(),
+        NVal::CreateUTF8String(env, file.bundleName).val_);
+    if (status == napi_ok) {
+        status = napi_set_named_property(env, jsFile, BConstants::URI.c_str(),
+            NVal::CreateUTF8String(env, file.uri).val_);
+    }
+    if (status == napi_ok) {
+        status = napi_set_named_property(env, jsFile, BConstants::FD.c_str(),
+            NVal::CreateInt32(env, file.fd).val_);
+    }
+    if (status == napi_ok) {
+        status = napi_set_named_property(env, jsFile, BConstants::MANIFEST_FD.c_str(),
+            NVal::CreateInt32(env, file.manifestFd).val_);
+    }
+    if (status != napi_ok) {
+        HILOGE("Failed to set file property, status %{public}d, bundleName %{public}s",
+            status, file.bundleName.c_str());
+        return nullptr;
+    }
+    return jsFile;
+}
+
+static NVal BuildFileError(napi_env env, const std::vector<BackupFile> &files)
+{
+    for (const auto &file : files) {
+        if (file.errCode == 0) {
+            continue;
+        }
+        ErrCode errCode = BError::GetCodeByErrno(file.errCode);
+        std::tuple<uint32_t, std::string> errInfo =
+            std::make_tuple(errCode, "system errno: " + to_string(file.errCode));
+        ErrParam errorParam = [ errInfo ]() {
+            return errInfo;
+        };
+        NVal obj = NVal {env, NError(errorParam).GetNapiErr(env)};
+        napi_status status = napi_set_named_property(env, obj.val_, FILEIO_TAG_ERR_DATA.c_str(),
+            NVal::CreateUTF8String(env, file.bundleName).val_);
+        if (status != napi_ok) {
+            HILOGE("Failed to set data property, status %{public}d, bundleName %{public}s",
+                status, file.bundleName.c_str());
+        }
+        return obj;
+    }
+    return {};
+}
+
+static NVal BuildFileArray(napi_env env, const std::vector<BackupFile> &files, BackupFileFdHolder &fdHolder)
+{
+    napi_value jsArray = nullptr;
+    if (napi_create_array(env, &jsArray) != napi_ok || jsArray == nullptr) {
+        HILOGE("Failed to create array for restore files");
+        fdHolder.Close();
+        return MakeFileBatchErr(env);
+    }
+    for (size_t i = 0; i < files.size(); i++) {
+        napi_value jsFile = BuildFileObject(env, files[i]);
+        if (jsFile == nullptr || napi_set_element(env, jsArray, i, jsFile) != napi_ok) {
+            HILOGE("Failed to add file info at index %{public}zu, bundleName %{public}s",
+                i, files[i].bundleName.c_str());
+            fdHolder.Close();
+            return MakeFileBatchErr(env);
+        }
+    }
+    fdHolder.Release();
+    return {env, jsArray};
+}
+
 static void OnFileReadyBatch(weak_ptr<GeneralCallbacks> pCallbacks, const std::vector<BackupFile>& files)
 {
     auto callbacks = pCallbacks.lock();
     if (!callbacks || !bool(callbacks->onFileReadyBatch)) {
         HILOGI("callback function onFileReadyBatch is undefined");
+        CloseBackupFileFds(files);
         return;
     }
-    auto cbCompl = [files](napi_env env, NError err) -> NVal {
+    auto fdHolder = make_shared<BackupFileFdHolder>(files);
+    auto cbCompl = [files, fdHolder](napi_env env, NError err) -> NVal {
         if (err) {
+            fdHolder->Close();
             return {env, err.GetNapiErr(env)};
         }
-        for (size_t i = 0; i < files.size(); i++) {
-            if (files[i].errCode == 0) {
-                continue;
-            }
-            ErrCode errCode = BError::GetCodeByErrno(files[i].errCode);
-            std::tuple<uint32_t, std::string> errInfo =
-                std::make_tuple(errCode, "system errno: " + to_string(files[i].errCode));
-            ErrParam errorParam = [ errInfo ]() {
-                return errInfo;
-            };
-            NVal obj = NVal {env, NError(errorParam).GetNapiErr(env)};
-            napi_status status = napi_set_named_property(env, obj.val_, FILEIO_TAG_ERR_DATA.c_str(),
-                NVal::CreateUTF8String(env, files[i].bundleName).val_);
-            if (status != napi_ok) {
-                HILOGE("Failed to set data property, status %{public}d, bundleName %{public}s",
-                    status, files[i].bundleName.c_str());
-            }
-            return {obj};
+        NVal errorObj = BuildFileError(env, files);
+        if (errorObj.val_ != nullptr) {
+            fdHolder->Close();
+            return errorObj;
         }
-        napi_value jsArray;
-        napi_create_array(env, &jsArray);
-        for (size_t i = 0; i < files.size(); i++) {
-            const auto& file = files[i];
-            napi_value jsFile = NVal::CreateObject(env).val_;
-            napi_set_named_property(env, jsFile, BConstants::BUNDLE_NAME.c_str(),
-                NVal::CreateUTF8String(env, file.bundleName).val_);
-            napi_set_named_property(env, jsFile, BConstants::URI.c_str(),
-                NVal::CreateUTF8String(env, file.uri).val_);
-            napi_set_named_property(env, jsFile, BConstants::FD.c_str(),
-                NVal::CreateInt32(env, file.fd).val_);
-            napi_set_named_property(env, jsFile, BConstants::MANIFEST_FD.c_str(),
-                NVal::CreateInt32(env, file.manifestFd).val_);
-            napi_set_element(env, jsArray, i, jsFile);
-        }
-        return {env, jsArray};
+        return BuildFileArray(env, files, *fdHolder);
     };
     callbacks->onFileReadyBatch.ThreadSafeSchedule(cbCompl);
 }
@@ -459,13 +514,13 @@ static std::tuple<bool, std::unique_ptr<char[]>, vector<string>> ParseFileMetas(
         HILOGE("First argument is not have property bundle name.");
         return { false, nullptr, fileNames};
     }
- 
+
     tie(succ, fileNames, ignore) = fileMeta.GetProp(BConstants::URIS).ToStringArray();
     if (!succ) {
         HILOGE("First argument is not have property file name.");
         return { false, nullptr, fileNames};
     }
- 
+
     return { true, move(bundleName), fileNames};
 }
 
@@ -808,7 +863,7 @@ static NContextCBExec GetFileHandlesCBExec(napi_env env, NFuncArg &funcArg, std:
         return NError(entity->sessionSheet->GetFileHandles(bundle, fileNames));
     };
 }
- 
+
 
 static NContextCBExec GetFileHandleCBExec(napi_env env, NFuncArg &funcArg, std::unique_ptr<char[]> bundleName,
     std::unique_ptr<char[]> fileName)
@@ -906,21 +961,21 @@ napi_value SessionRestoreNExporter::GetFileHandles(napi_env env, napi_callback_i
         NError(BError(BError::Codes::SDK_INVAL_ARG, "Number of arguments unmatched.").GetCode()).ThrowErr(env);
         return nullptr;
     }
- 
+
     NVal fileMeta(env, funcArg[NARG_POS::FIRST]);
     if (!fileMeta.TypeIs(napi_object)) {
         HILOGE("First arguments is not an object.");
         NError(BError(BError::Codes::SDK_INVAL_ARG, "First arguments is not an object.").GetCode()).ThrowErr(env);
         return nullptr;
     }
- 
+
     auto [succ, bundleName, fileNames] = ParseFileMetas(env, fileMeta);
     if (!succ) {
         HILOGE("ParseFileMetas failed.");
         NError(BError(BError::Codes::SDK_INVAL_ARG, "ParseFileMetas failed.").GetCode()).ThrowErr(env);
         return nullptr;
     }
- 
+
     auto cbExec = GetFileHandlesCBExec(env, funcArg, move(bundleName), fileNames);
     if (cbExec == nullptr) {
         HILOGE("GetFileHandlesCBExec fail!");
@@ -930,7 +985,7 @@ napi_value SessionRestoreNExporter::GetFileHandles(napi_env env, napi_callback_i
         return err ? NVal {env, err.GetNapiErr(env)} : NVal::CreateUndefined(env);
     };
     HILOGD("Called SessionRestore::GetFileHandlesCBExec end.");
- 
+
     NVal thisVar(env, funcArg.GetThisVar());
     if (funcArg.GetArgc() == NARG_CNT::ONE) {
         return NAsyncWorkPromise(env, thisVar).Schedule(className, cbExec, cbCompl).val_;

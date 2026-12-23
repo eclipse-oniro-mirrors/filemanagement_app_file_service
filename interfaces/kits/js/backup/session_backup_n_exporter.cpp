@@ -20,6 +20,7 @@
 #include "b_filesystem/b_file.h"
 #include "b_resources/b_constants.h"
 #include "b_sa/b_sa_utils.h"
+#include "backup_file.h"
 #include "backup_kit_inner.h"
 #include "directory_ex.h"
 #include "filemgmt_libhilog.h"
@@ -79,51 +80,103 @@ static void OnFileReady(weak_ptr<GeneralCallbacks> pCallbacks, const BFileInfo &
     callbacks->onFileReady.ThreadSafeSchedule(cbCompl);
 }
 
+static NVal MakeFileBatchErr(napi_env env)
+{
+    NError error(BError(BError::Codes::SDK_INVAL_ARG, "Failed to build backup file batch").GetCode());
+    return {env, error.GetNapiErr(env)};
+}
+
+static napi_value BuildFileObject(napi_env env, const BackupFile &file)
+{
+    napi_value jsFile = NVal::CreateObject(env).val_;
+    if (jsFile == nullptr) {
+        HILOGE("Failed to create object for bundle %{public}s", file.bundleName.c_str());
+        return nullptr;
+    }
+    napi_status status = napi_set_named_property(env, jsFile, BConstants::BUNDLE_NAME.c_str(),
+        NVal::CreateUTF8String(env, file.bundleName).val_);
+    if (status == napi_ok) {
+        status = napi_set_named_property(env, jsFile, BConstants::URI.c_str(),
+            NVal::CreateUTF8String(env, file.uri).val_);
+    }
+    if (status == napi_ok) {
+        status = napi_set_named_property(env, jsFile, BConstants::FD.c_str(),
+            NVal::CreateInt32(env, file.fd).val_);
+    }
+    if (status != napi_ok) {
+        HILOGE("Failed to set file property, status %{public}d, bundleName %{public}s",
+            status, file.bundleName.c_str());
+        return nullptr;
+    }
+    return jsFile;
+}
+
+static NVal BuildFileError(napi_env env, const std::vector<BackupFile> &files)
+{
+    for (const auto &file : files) {
+        if (file.errCode == 0) {
+            continue;
+        }
+        ErrCode errCode = BError::GetCodeByErrno(file.errCode);
+        std::tuple<uint32_t, std::string> errInfo =
+            std::make_tuple(errCode, "system errno: " + to_string(file.errCode));
+        ErrParam errorParam = [ errInfo ]() {
+            return errInfo;
+        };
+        NVal obj = NVal {env, NError(errorParam).GetNapiErr(env)};
+        napi_status status = napi_set_named_property(env, obj.val_, FILEIO_TAG_ERR_DATA.c_str(),
+            NVal::CreateUTF8String(env, file.bundleName).val_);
+        if (status != napi_ok) {
+            HILOGE("Failed to set data property, status %{public}d, bundleName %{public}s",
+                status, file.bundleName.c_str());
+        }
+        return obj;
+    }
+    return {};
+}
+
+static NVal BuildFileArray(napi_env env, const std::vector<BackupFile> &files, BackupFileFdHolder &fdHolder)
+{
+    napi_value jsArray = nullptr;
+    if (napi_create_array(env, &jsArray) != napi_ok || jsArray == nullptr) {
+        HILOGE("Failed to create array for backup files");
+        fdHolder.Close();
+        return MakeFileBatchErr(env);
+    }
+    for (size_t i = 0; i < files.size(); i++) {
+        napi_value jsFile = BuildFileObject(env, files[i]);
+        if (jsFile == nullptr || napi_set_element(env, jsArray, i, jsFile) != napi_ok) {
+            HILOGE("Failed to add file info at index %{public}zu, bundleName %{public}s",
+                i, files[i].bundleName.c_str());
+            fdHolder.Close();
+            return MakeFileBatchErr(env);
+        }
+    }
+    fdHolder.Release();
+    HILOGI("callback function backup OnFileReadyBatch end, fileSize: %{public}zu", files.size());
+    return {env, jsArray};
+}
+
 static void OnFileReadyBatch(weak_ptr<GeneralCallbacks> pCallbacks, const std::vector<BackupFile>& files)
 {
     auto callbacks = pCallbacks.lock();
     if (!callbacks || !bool(callbacks->onFileReadyBatch)) {
         HILOGI("callback function onFileReadyBatch is undefined");
+        CloseBackupFileFds(files);
         return;
     }
-    auto cbCompl = [files](napi_env env, NError err) -> NVal {
+    auto fdHolder = make_shared<BackupFileFdHolder>(files);
+    auto cbCompl = [files, fdHolder](napi_env env, NError err) -> NVal {
         if (err) {
+            fdHolder->Close();
             return {env, err.GetNapiErr(env)};
         }
-        for (size_t i = 0; i < files.size(); i++) {
-            if (files[i].errCode == 0) {
-                continue;
-            }
-            ErrCode errCode = BError::GetCodeByErrno(files[i].errCode);
-            std::tuple<uint32_t, std::string> errInfo =
-                std::make_tuple(errCode, "system errno: " + to_string(files[i].errCode));
-            ErrParam errorParam = [ errInfo ]() {
-                return errInfo;
-            };
-            NVal obj = NVal {env, NError(errorParam).GetNapiErr(env)};
-            napi_status status = napi_set_named_property(env, obj.val_, FILEIO_TAG_ERR_DATA.c_str(),
-                NVal::CreateUTF8String(env, files[i].bundleName).val_);
-            if (status != napi_ok) {
-                HILOGE("Failed to set data property, status %{public}d, bundleName %{public}s",
-                    status, files[i].bundleName.c_str());
-            }
-            return {obj};
+        NVal errorObj = BuildFileError(env, files);
+        if (errorObj.val_ != nullptr) {
+            fdHolder->Close();
+            return errorObj;
         }
-        napi_value jsArray;
-        napi_create_array(env, &jsArray);
-        for (size_t i = 0; i < files.size(); i++) {
-            const auto& file = files[i];
-            napi_value jsFile = NVal::CreateObject(env).val_;
-            napi_set_named_property(env, jsFile, BConstants::BUNDLE_NAME.c_str(),
-                NVal::CreateUTF8String(env, file.bundleName).val_);
-            napi_set_named_property(env, jsFile, BConstants::URI.c_str(),
-                NVal::CreateUTF8String(env, file.uri).val_);
-            napi_set_named_property(env, jsFile, BConstants::FD.c_str(),
-                NVal::CreateInt32(env, file.fd).val_);
-            napi_set_element(env, jsArray, i, jsFile);
-        }
-        HILOGI("callback function backup OnFileReadyBatch end, fileSize: %{public}zu", files.size());
-        return {env, jsArray};
+        return BuildFileArray(env, files, *fdHolder);
     };
     callbacks->onFileReadyBatch.ThreadSafeSchedule(cbCompl);
 }
