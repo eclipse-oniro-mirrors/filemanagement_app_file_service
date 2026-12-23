@@ -85,7 +85,7 @@ void IncrementalBackupSession::Init(ani_env *aniEnv)
 }
 
 bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object dataObj, BIncrementalData& data,
-    ManifestFdOwnerMap &ownedFds)
+    ManifestFdOwnerMap &ownedFds, bool takeManifestFd)
 {
     if (env == nullptr) {
         HILOGE("aniEnv is null");
@@ -114,7 +114,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         HILOGE("get field manifestFd fail, ret=%{public}d", status);
         return false;
     }
-    data.manifestFd = AdoptManifestFd(manifestFd, ownedFds);
+    data.manifestFd = takeManifestFd ? AdoptManifestFd(manifestFd, ownedFds) : nullptr;
     ani_ref aniBackupParameters {};
     status = env->Object_GetFieldByName_Ref(dataObj, "backupParameters", &aniBackupParameters);
     if (status != ANI_OK) {
@@ -137,7 +137,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
 }
 
 bool IncrementalBackupSession::ParseIncrDataFromAniArray(ani_env *aniEnv, ani_array bundles,
-    std::vector<BIncrementalData>& result)
+    std::vector<BIncrementalData>& result, bool takeManifestFd)
 {
     if (aniEnv == nullptr) {
         HILOGE("aniEnv is null");
@@ -172,7 +172,7 @@ bool IncrementalBackupSession::ParseIncrDataFromAniArray(ani_env *aniEnv, ani_ar
             return false;
         }
         BIncrementalData incrData;
-        if (!ParseBIncrementalData(aniEnv, dataObj, incrData, ownedFds)) {
+        if (!ParseBIncrementalData(aniEnv, dataObj, incrData, ownedFds, takeManifestFd)) {
             HILOGE("BIncrementalData fail");
             return false;
         }
@@ -221,7 +221,7 @@ ani_int IncrementalBackupSession::GetBackupDataSize(ani_env *aniEnv, ani_object 
         return checkRet;
     }
     std::vector<BIncrementalData> bundleInfos;
-    bool parseRet = ParseIncrDataFromAniArray(aniEnv, bundles, bundleInfos);
+    bool parseRet = ParseIncrDataFromAniArray(aniEnv, bundles, bundleInfos, false);
     if (!parseRet || bundleInfos.size() == 0) {
         HILOGE("parse fail or bundles is empty");
         return -E_PARAMS;
@@ -246,7 +246,7 @@ ani_int IncrementalBackupSession::AppendBundles(ani_env *aniEnv, ani_object obje
         return -E_PARAMS;
     }
     std::vector<BIncrementalData> bundleInfos;
-    bool parseResult = ParseIncrDataFromAniArray(aniEnv, bundles, bundleInfos);
+    bool parseResult = ParseIncrDataFromAniArray(aniEnv, bundles, bundleInfos, true);
     if (!parseResult || bundleInfos.size() == 0) {
         HILOGE("parse fail or bundles is empty");
         return -E_PARAMS;

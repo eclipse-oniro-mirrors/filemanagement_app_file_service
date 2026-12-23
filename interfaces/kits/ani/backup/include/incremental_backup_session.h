@@ -45,9 +45,9 @@ public:
     static ani_int CleanBundleTempDir(ani_env *aniEnv, ani_object object, ani_string bundleName);
 
     static bool ParseIncrDataFromAniArray(ani_env *aniEnv, ani_array bundleInfos,
-        std::vector<BIncrementalData>& result);
+        std::vector<BIncrementalData>& result, bool takeManifestFd);
     static bool ParseBIncrementalData(ani_env *aniEnv, ani_object obj, BIncrementalData& data,
-        ManifestFdOwnerMap &ownedFds);
+        ManifestFdOwnerMap &ownedFds, bool takeManifestFd);
 
     std::unique_ptr<BIncrementalBackupSession> session;
     std::shared_ptr<GeneralCallbacks> callbacks;

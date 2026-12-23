@@ -50,7 +50,8 @@ bool Parse::CheckDataList(const LibN::NVal &data)
     return true;
 }
 
-std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env env, const napi_value& value)
+std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env env, const napi_value& value,
+    bool takeManifestFd)
 {
     uint32_t size = 0;
     napi_status status = napi_get_array_length(env, value, &size);
@@ -81,7 +82,7 @@ std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env en
             BIncrementalData incrementalData;
             incrementalData.bundleName = data.bundleName;
             incrementalData.lastIncrementalTime = data.lastIncrementalTime;
-            incrementalData.manifestFd = AdoptManifestFd(data.manifestFd, ownedFds);
+            incrementalData.manifestFd = takeManifestFd ? AdoptManifestFd(data.manifestFd, ownedFds) : nullptr;
             incrementalData.backupParameters = data.parameters;
             incrementalData.backupPriority = data.priority;
             backupData.emplace_back(std::move(incrementalData));
