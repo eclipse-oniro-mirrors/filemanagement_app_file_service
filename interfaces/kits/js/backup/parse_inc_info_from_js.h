@@ -24,8 +24,7 @@ namespace OHOS::FileManagement::Backup {
 class Parse {
 public:
     static bool CheckDataList(const LibN::NVal &data);
-    static std::tuple<bool, std::vector<BIncrementalData>> ParseDataList(napi_env env, const napi_value& value,
-        bool takeManifestFd = false);
+    static std::tuple<bool, std::vector<BIncrementalData>> ParseDataList(napi_env env, const napi_value& value);
     static bool VerifyAndParseParams(napi_env env, LibN::NFuncArg &funcArg,
                               bool &isPreciseScan, std::vector<BIncrementalData> &bundleNames);
 

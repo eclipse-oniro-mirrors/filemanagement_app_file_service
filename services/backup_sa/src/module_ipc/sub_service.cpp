@@ -1227,7 +1227,9 @@ ErrCode Service::GetBackupDataSize(bool isPreciseScan, const std::vector<BIncrem
         }
         const int userId = GetUserIdDefault();
         std::vector<BIncrementalData> safeList = bundleNameList;
-        ResetIncrementalDataFds(safeList);
+        for (auto &data : safeList) {
+            data.manifestFd.reset();
+        }
         BundleMgrAdapter::CreatBackupEnv(safeList, userId);
         CyclicSendScannedInfo(isPreciseScan, std::move(safeList), std::move(counterHelper));
         return BError(BError::Codes::OK);

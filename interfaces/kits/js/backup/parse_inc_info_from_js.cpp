@@ -50,8 +50,7 @@ bool Parse::CheckDataList(const LibN::NVal &data)
     return true;
 }
 
-std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env env, const napi_value& value,
-    bool takeManifestFd)
+std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env env, const napi_value& value)
 {
     uint32_t size = 0;
     napi_status status = napi_get_array_length(env, value, &size);
@@ -66,7 +65,6 @@ std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env en
 
     napi_value result;
     std::vector<BIncrementalData> backupData;
-    ManifestFdOwnerMap ownedFds;
     for (uint32_t i = 0; i < size; i++) {
         status = napi_get_element(env, value, i, &result);
         if (status != napi_ok) {
@@ -79,13 +77,11 @@ std::tuple<bool, std::vector<BIncrementalData>> Parse::ParseDataList(napi_env en
                 return {false, {}};
             }
             IncrementalBackupData data(element);
-            BIncrementalData incrementalData;
-            incrementalData.bundleName = data.bundleName;
-            incrementalData.lastIncrementalTime = data.lastIncrementalTime;
-            incrementalData.manifestFd = takeManifestFd ? AdoptManifestFd(data.manifestFd, ownedFds) : nullptr;
-            incrementalData.backupParameters = data.parameters;
-            incrementalData.backupPriority = data.priority;
-            backupData.emplace_back(std::move(incrementalData));
+            backupData.emplace_back(data.bundleName,
+                                    data.lastIncrementalTime,
+                                    UniqueFd(data.manifestFd),
+                                    data.parameters,
+                                    data.priority);
         }
     }
     return {true, backupData};

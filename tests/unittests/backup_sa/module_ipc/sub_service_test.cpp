@@ -2683,11 +2683,11 @@ HWTEST_F(ServiceTest, SUB_Service_GetBackupDataSize_0100, TestSize.Level1)
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetBackupDataSize_0100";
     try {
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
         BIncrementalData data;
         data.bundleName = BUNDLE_NAME;
-        data.manifestFd = std::make_shared<UniqueFd>(open("/dev/null", O_RDONLY));
-        int32_t fd = data.GetManifestFd();
-        ASSERT_GE(fd, 0);
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
         vector<BIncrementalData> bundleNameList = {data};
         data.manifestFd.reset();
         auto session_ = service->session_;
@@ -2703,6 +2703,48 @@ HWTEST_F(ServiceTest, SUB_Service_GetBackupDataSize_0100, TestSize.Level1)
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetBackupDataSize_0100.";
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetBackupDataSize_0100";
+}
+
+/**
+ * @tc.number: SUB_Service_GetBackupDataSize_0200
+ * @tc.name: SUB_Service_GetBackupDataSize_0200
+ * @tc.desc: 测试 GetBackupDataSize 扫描成功路径不持有副本中的 manifestFd
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceTest, SUB_Service_GetBackupDataSize_0200, TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetBackupDataSize_0200";
+    try {
+        service->onScanning_.store(false);
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData data;
+        data.bundleName = BUNDLE_NAME;
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
+        vector<BIncrementalData> bundleNameList = {data};
+        data.manifestFd.reset();
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_))
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*param, GetBackupDebugOverrideAccount())
+            .WillRepeatedly(Return(make_pair<bool, int32_t>(true, DEBUG_ID + 1)));
+        EXPECT_CALL(*task, AddTask(_)).Times(1);
+        auto ret = service->GetBackupDataSize(true, bundleNameList);
+        EXPECT_EQ(ret, BError(BError::Codes::OK).GetCode());
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        service->onScanning_.store(false);
+        bundleNameList.clear();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetBackupDataSize_0200.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetBackupDataSize_0200";
 }
 
 #include "sub_service_ex_test.cpp"

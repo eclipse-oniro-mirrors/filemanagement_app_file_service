@@ -521,7 +521,7 @@ static bool VerifyParamSuccess(NFuncArg &funcArg, std::vector<BIncrementalData> 
         NError(BError(BError::Codes::SDK_INVAL_ARG, "Number of arguments unmatched.").GetCode()).ThrowErr(env);
         return false;
     }
-    auto [succ, bundles] = Parse::ParseDataList(env, funcArg[NARG_POS::FIRST], true);
+    auto [succ, bundles] = Parse::ParseDataList(env, funcArg[NARG_POS::FIRST]);
     if (!succ) {
         HILOGE("bundles array invalid.");
         NError(BError(BError::Codes::SDK_INVAL_ARG, "bundles array invalid.").GetCode()).ThrowErr(env);

@@ -16,7 +16,6 @@
 #include <fcntl.h>
 #include <future>
 #include <gtest/gtest.h>
-#include <unistd.h>
 
 #include "backup_para_mock.h"
 #include "bms_adapter_mock.h"
@@ -3211,11 +3210,9 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetLocalCapabilitiesIncr
     try {
         int32_t fd = open("/dev/null", O_RDONLY);
         ASSERT_GE(fd, 0);
-        ManifestFdOwnerMap ownedFds;
         BIncrementalData data;
         data.bundleName = "bundleName";
-        data.manifestFd = AdoptManifestFd(fd, ownedFds);
-        ownedFds.clear();
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
         vector<BIncrementalData> bundleNames = {data, data};
         data.manifestFd.reset();
         auto session_ = service->session_;
@@ -3251,11 +3248,9 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppendBundlesIncremental
     try {
         int32_t fd = open("/dev/null", O_RDONLY);
         ASSERT_GE(fd, 0);
-        ManifestFdOwnerMap ownedFds;
         BIncrementalData data;
         data.bundleName = "bundleName";
-        data.manifestFd = AdoptManifestFd(fd, ownedFds);
-        ownedFds.clear();
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
         std::vector<BIncrementalData> bundles = {data};
         data.manifestFd.reset();
 
@@ -3269,8 +3264,7 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppendBundlesIncremental
 
         int32_t verifyFd = open("/dev/null", O_RDONLY);
         ASSERT_GE(verifyFd, 0);
-        data.manifestFd = AdoptManifestFd(verifyFd, ownedFds);
-        ownedFds.clear();
+        data.manifestFd = std::make_shared<UniqueFd>(verifyFd);
         bundles = {data};
         data.manifestFd.reset();
         EXPECT_CALL(*srvMock, VerifyCaller(_)).WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
