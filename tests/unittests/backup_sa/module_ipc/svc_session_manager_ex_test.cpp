@@ -915,23 +915,24 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_SetIncrementalData_0200, t
         sessionManagerPtr_->impl_.clientToken = CLIENT_TOKEN_ID;
         sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
 
-        int32_t appFd = open("/dev/null", O_RDONLY);
-        ASSERT_GE(appFd, 0);
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        ManifestFdOwnerMap ownedFds;
         BIncrementalData data;
         data.bundleName = BUNDLE_NAME;
-        data.manifestFd = DuplicateManifestFd(appFd);
-        int32_t fd = data.GetManifestFd();
-        ASSERT_GE(fd, 0);
+        data.manifestFd = AdoptManifestFd(fd, ownedFds);
+        ownedFds.clear();
         sessionManagerPtr_->SetIncrementalData(data);
         data.manifestFd.reset();
         EXPECT_EQ(fcntl(fd, F_GETFD), 0);
         EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd->Get(), fd);
 
+        int32_t nextFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(nextFd, 0);
         BIncrementalData nextData;
         nextData.bundleName = BUNDLE_NAME;
-        nextData.manifestFd = DuplicateManifestFd(appFd);
-        int32_t nextFd = nextData.GetManifestFd();
-        ASSERT_GE(nextFd, 0);
+        nextData.manifestFd = AdoptManifestFd(nextFd, ownedFds);
+        ownedFds.clear();
         sessionManagerPtr_->SetIncrementalData(nextData);
         nextData.manifestFd.reset();
         EXPECT_EQ(fcntl(fd, F_GETFD), -1);
@@ -942,15 +943,15 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_SetIncrementalData_0200, t
         EXPECT_EQ(fcntl(nextFd, F_GETFD), 0);
         close(nextFd);
 
+        int32_t missingFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(missingFd, 0);
         BIncrementalData missingData;
         missingData.bundleName = "notExistBundle";
-        missingData.manifestFd = DuplicateManifestFd(appFd);
-        int32_t missingFd = missingData.GetManifestFd();
-        ASSERT_GE(missingFd, 0);
+        missingData.manifestFd = AdoptManifestFd(missingFd, ownedFds);
+        ownedFds.clear();
         sessionManagerPtr_->SetIncrementalData(missingData);
         missingData.manifestFd.reset();
         EXPECT_EQ(fcntl(missingFd, F_GETFD), -1);
-        close(appFd);
 
         sessionManagerPtr_->impl_.backupExtNameMap.clear();
         sessionManagerPtr_->impl_.clientToken = 0;
@@ -1011,7 +1012,7 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_GetIncrementalManifestFd_0
 /**
  * @tc.number: SUB_backup_sa_session_BIncrementalData_0100
  * @tc.name: SUB_backup_sa_session_BIncrementalData_0100
- * @tc.desc: 测试 BIncrementalData 持有复制后的 manifestFd，并在最后一个持有者销毁时关闭
+ * @tc.desc: 测试 BIncrementalData 接管 manifestFd、同批次去重并在最后一个持有者销毁时关闭
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -1021,29 +1022,35 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_0100, tes
 {
     GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_0100";
     try {
-        int32_t appFd = open("/dev/null", O_RDONLY);
-        ASSERT_GE(appFd, 0);
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        ManifestFdOwnerMap ownedFds;
         BIncrementalData data;
         EXPECT_EQ(data.GetManifestFd(), -1);
-        data.manifestFd = DuplicateManifestFd(appFd);
-        int32_t ownedFd = data.GetManifestFd();
-        ASSERT_GE(ownedFd, 0);
-        EXPECT_NE(ownedFd, appFd);
+        EXPECT_EQ(AdoptManifestFd(-1, ownedFds), nullptr);
+        data.manifestFd = AdoptManifestFd(fd, ownedFds);
+        EXPECT_EQ(data.GetManifestFd(), fd);
+
+        BIncrementalData duplicate;
+        duplicate.manifestFd = AdoptManifestFd(fd, ownedFds);
+        EXPECT_EQ(duplicate.GetManifestFd(), fd);
+        ownedFds.clear();
         {
             BIncrementalData copy = data;
             data.manifestFd.reset();
-            EXPECT_EQ(fcntl(ownedFd, F_GETFD), 0);
+            EXPECT_EQ(fcntl(fd, F_GETFD), 0);
             copy.manifestFd.reset();
-            EXPECT_EQ(fcntl(ownedFd, F_GETFD), -1);
+            EXPECT_EQ(fcntl(fd, F_GETFD), 0);
         }
-        EXPECT_EQ(fcntl(appFd, F_GETFD), 0);
-        int32_t dupFd = dup(appFd);
-        ASSERT_GE(dupFd, 0);
-        BIncrementalData constructed("bundle", 1, UniqueFd(dupFd), "params", 1);
-        EXPECT_EQ(constructed.GetManifestFd(), dupFd);
+        duplicate.manifestFd.reset();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+
+        int32_t constructedFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(constructedFd, 0);
+        BIncrementalData constructed("bundle", 1, UniqueFd(constructedFd), "params", 1);
+        EXPECT_EQ(constructed.GetManifestFd(), constructedFd);
         constructed.manifestFd.reset();
-        EXPECT_EQ(fcntl(dupFd, F_GETFD), -1);
-        close(appFd);
+        EXPECT_EQ(fcntl(constructedFd, F_GETFD), -1);
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by BIncrementalData_0100.";
@@ -1064,16 +1071,18 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_0200, tes
 {
     GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_0200";
     try {
-        int32_t appFd = open("/dev/null", O_RDONLY);
-        ASSERT_GE(appFd, 0);
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        ManifestFdOwnerMap ownedFds;
         BIncrementalData source;
         source.bundleName = BUNDLE_NAME;
         source.lastIncrementalTime = 1;
-        source.manifestFd = DuplicateManifestFd(appFd);
+        source.manifestFd = AdoptManifestFd(fd, ownedFds);
+        ownedFds.clear();
         source.backupParameters = "params";
         source.backupPriority = 1;
         int32_t sourceFd = source.GetManifestFd();
-        ASSERT_GE(sourceFd, 0);
+        ASSERT_EQ(sourceFd, fd);
         MessageParcel parcel;
         ASSERT_TRUE(source.Marshalling(parcel));
         parcel.RewindRead(0);
@@ -1092,7 +1101,6 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_0200, tes
         EXPECT_EQ(fcntl(sourceFd, F_GETFD), 0);
         source.manifestFd.reset();
         EXPECT_EQ(fcntl(sourceFd, F_GETFD), -1);
-        close(appFd);
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by BIncrementalData_0200.";

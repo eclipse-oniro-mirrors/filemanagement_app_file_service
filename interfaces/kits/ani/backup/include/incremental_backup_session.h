@@ -46,7 +46,8 @@ public:
 
     static bool ParseIncrDataFromAniArray(ani_env *aniEnv, ani_array bundleInfos,
         std::vector<BIncrementalData>& result);
-    static bool ParseBIncrementalData(ani_env *aniEnv, ani_object obj, BIncrementalData& data);
+    static bool ParseBIncrementalData(ani_env *aniEnv, ani_object obj, BIncrementalData& data,
+        ManifestFdOwnerMap &ownedFds);
 
     std::unique_ptr<BIncrementalBackupSession> session;
     std::shared_ptr<GeneralCallbacks> callbacks;

@@ -646,14 +646,15 @@ public:
         }
         std::vector<BIncrementalData> backupBundles;
         std::vector<std::string> bundleInfos;
+        OHOS::FileManagement::Backup::ManifestFdOwnerMap ownedFds;
         ::taihe::array<::ohos::file::backup::IncrementalBackupData> bundles(bundlesToBackup);
         for (auto it = bundles.begin(); it != bundles.end(); ++it)
         {
             BIncrementalData data;
             data.bundleName = std::string(it->incrementalBackupTime.bundleName);
             data.lastIncrementalTime = it->incrementalBackupTime.lastIncrementalTime;
-            data.manifestFd = OHOS::FileManagement::Backup::DuplicateManifestFd(
-                it->fileManifestData.manifestFd);
+            data.manifestFd = OHOS::FileManagement::Backup::AdoptManifestFd(
+                it->fileManifestData.manifestFd, ownedFds);
             if (it->backupParams.parameters.has_value())
             {
                 data.backupParameters = std::string(it->backupParams.parameters.value());
@@ -682,14 +683,15 @@ public:
         }
         std::vector<BIncrementalData> backupBundles;
         std::vector<std::string> bundleInfos;
+        OHOS::FileManagement::Backup::ManifestFdOwnerMap ownedFds;
         ::taihe::array<::ohos::file::backup::IncrementalBackupData> bundles(bundlesToBackup);
         for (auto it = bundles.begin(); it != bundles.end(); ++it)
         {
             BIncrementalData data;
             data.bundleName = std::string(it->incrementalBackupTime.bundleName);
             data.lastIncrementalTime = it->incrementalBackupTime.lastIncrementalTime;
-            data.manifestFd = OHOS::FileManagement::Backup::DuplicateManifestFd(
-                it->fileManifestData.manifestFd);
+            data.manifestFd = OHOS::FileManagement::Backup::AdoptManifestFd(
+                it->fileManifestData.manifestFd, ownedFds);
             if (it->backupParams.parameters.has_value())
             {
                 data.backupParameters = std::string(it->backupParams.parameters.value());

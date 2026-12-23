@@ -84,7 +84,8 @@ void IncrementalBackupSession::Init(ani_env *aniEnv)
     HILOGD("Init IncrementalBackupSession end");
 }
 
-bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object dataObj, BIncrementalData& data)
+bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object dataObj, BIncrementalData& data,
+    ManifestFdOwnerMap &ownedFds)
 {
     if (env == nullptr) {
         HILOGE("aniEnv is null");
@@ -113,6 +114,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         HILOGE("get field manifestFd fail, ret=%{public}d", status);
         return false;
     }
+    data.manifestFd = AdoptManifestFd(manifestFd, ownedFds);
     ani_ref aniBackupParameters {};
     status = env->Object_GetFieldByName_Ref(dataObj, "backupParameters", &aniBackupParameters);
     if (status != ANI_OK) {
@@ -130,7 +132,6 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         return false;
     }
     data.lastIncrementalTime = lastIncrementalTime;
-    data.manifestFd = DuplicateManifestFd(manifestFd);
     data.backupPriority = backupPriority;
     return true;
 }
@@ -156,6 +157,7 @@ bool IncrementalBackupSession::ParseIncrDataFromAniArray(ani_env *aniEnv, ani_ar
         return false;
     }
 
+    ManifestFdOwnerMap ownedFds;
     for (ani_size idx = 0; idx < arrSize; idx++) {
         ani_ref item;
         if (ANI_OK != aniEnv->Array_Get(bundles, idx, &item)) {
@@ -170,7 +172,7 @@ bool IncrementalBackupSession::ParseIncrDataFromAniArray(ani_env *aniEnv, ani_ar
             return false;
         }
         BIncrementalData incrData;
-        if (!ParseBIncrementalData(aniEnv, dataObj, incrData)) {
+        if (!ParseBIncrementalData(aniEnv, dataObj, incrData, ownedFds)) {
             HILOGE("BIncrementalData fail");
             return false;
         }

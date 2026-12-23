@@ -17,6 +17,7 @@
 #define OHOS_FILEMGMT_BACKUP_BACKUP_INCREMENTAL_DATA_H
 
 #include <memory>
+#include <map>
 #include <string>
 #include <unistd.h>
 #include <utility>
@@ -55,25 +56,31 @@ struct BIncrementalData : public Parcelable {
     static BIncrementalData *Unmarshalling(Parcel &parcel);
 };
 
+using ManifestFdOwnerMap = std::map<int32_t, std::shared_ptr<UniqueFd>>;
+
 /**
- * @brief Duplicate a manifest descriptor so that BIncrementalData can own it.
+ * @brief Take ownership of a manifest descriptor handed over by the caller.
  *
- * Callers that borrow the descriptor from an application keep the original
- * descriptor; the returned duplicated descriptor is owned by the record.
+ * The descriptor is owned by the framework from this point on and is closed
+ * when the returned owner (and every copy of it) is destroyed. Repeated
+ * descriptors in one batch share one owner so they are closed only once.
  *
- * @param fd Descriptor borrowed from the application.
- * @return Owning descriptor, or nullptr when the input is invalid or dup fails.
+ * @param fd Descriptor handed over by the caller.
+ * @param ownedFds Owners already created for the current batch.
+ * @return Owning descriptor, or nullptr when the input is invalid.
  */
-inline std::shared_ptr<UniqueFd> DuplicateManifestFd(int32_t fd)
+inline std::shared_ptr<UniqueFd> AdoptManifestFd(int32_t fd, ManifestFdOwnerMap &ownedFds)
 {
     if (fd < 0) {
         return nullptr;
     }
-    int32_t dupFd = dup(fd);
-    if (dupFd < 0) {
-        return nullptr;
+    auto it = ownedFds.find(fd);
+    if (it != ownedFds.end()) {
+        return it->second;
     }
-    return std::make_shared<UniqueFd>(dupFd);
+    auto ownedFd = std::make_shared<UniqueFd>(fd);
+    ownedFds.emplace(fd, ownedFd);
+    return ownedFd;
 }
 
 /**

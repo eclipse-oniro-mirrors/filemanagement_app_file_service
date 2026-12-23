@@ -3209,13 +3209,13 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetLocalCapabilitiesIncr
 {
     GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0200";
     try {
-        int32_t appFd = open("/dev/null", O_RDONLY);
-        ASSERT_GE(appFd, 0);
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        ManifestFdOwnerMap ownedFds;
         BIncrementalData data;
         data.bundleName = "bundleName";
-        data.manifestFd = DuplicateManifestFd(appFd);
-        int32_t fd = data.GetManifestFd();
-        ASSERT_GE(fd, 0);
+        data.manifestFd = AdoptManifestFd(fd, ownedFds);
+        ownedFds.clear();
         vector<BIncrementalData> bundleNames = {data, data};
         data.manifestFd.reset();
         auto session_ = service->session_;
@@ -3227,7 +3227,6 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetLocalCapabilitiesIncr
         EXPECT_EQ(outFd, BConstants::INVALID_FD_NUM);
         bundleNames.clear();
         EXPECT_EQ(fcntl(fd, F_GETFD), -1);
-        close(appFd);
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by GetLocalCapabilitiesIncremental_0200.";
@@ -3250,13 +3249,13 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppendBundlesIncremental
     GTEST_LOG_(INFO) <<
         "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppendBundlesIncrementalBackupSession_0200";
     try {
-        int32_t appFd = open("/dev/null", O_RDONLY);
-        ASSERT_GE(appFd, 0);
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        ManifestFdOwnerMap ownedFds;
         BIncrementalData data;
         data.bundleName = "bundleName";
-        data.manifestFd = DuplicateManifestFd(appFd);
-        int32_t fd = data.GetManifestFd();
-        ASSERT_GE(fd, 0);
+        data.manifestFd = AdoptManifestFd(fd, ownedFds);
+        ownedFds.clear();
         std::vector<BIncrementalData> bundles = {data};
         data.manifestFd.reset();
 
@@ -3268,9 +3267,10 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppendBundlesIncremental
         bundles.clear();
         EXPECT_EQ(fcntl(fd, F_GETFD), -1);
 
-        data.manifestFd = DuplicateManifestFd(appFd);
-        int32_t verifyFd = data.GetManifestFd();
+        int32_t verifyFd = open("/dev/null", O_RDONLY);
         ASSERT_GE(verifyFd, 0);
+        data.manifestFd = AdoptManifestFd(verifyFd, ownedFds);
+        ownedFds.clear();
         bundles = {data};
         data.manifestFd.reset();
         EXPECT_CALL(*srvMock, VerifyCaller(_)).WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
@@ -3279,7 +3279,6 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppendBundlesIncremental
         EXPECT_EQ(fcntl(verifyFd, F_GETFD), 0);
         bundles.clear();
         EXPECT_EQ(fcntl(verifyFd, F_GETFD), -1);
-        close(appFd);
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppendBundlesIncremental_0200.";
