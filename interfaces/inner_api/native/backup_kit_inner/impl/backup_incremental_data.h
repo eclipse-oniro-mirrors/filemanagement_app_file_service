@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <string>
+#include <unistd.h>
 #include <utility>
 
 #include "parcel.h"
@@ -47,6 +48,14 @@ struct BIncrementalData : public Parcelable {
     bool Marshalling(Parcel &parcel) const override;
     static BIncrementalData *Unmarshalling(Parcel &parcel);
 };
+
+inline UniqueFd DuplicateManifestFd(int32_t fd)
+{
+    if (fd < 0) {
+        return UniqueFd(-1);
+    }
+    return UniqueFd(dup(fd));
+}
 } // namespace OHOS::FileManagement::Backup
 
 #endif // OHOS_FILEMGMT_BACKUP_BACKUP_INCREMENTAL_DATA_H

@@ -113,7 +113,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         HILOGE("get field manifestFd fail, ret=%{public}d", status);
         return false;
     }
-    UniqueFd manifestFdOwner(manifestFd);
+    UniqueFd manifestFdOwner = DuplicateManifestFd(manifestFd);
     ani_ref aniBackupParameters {};
     status = env->Object_GetFieldByName_Ref(dataObj, "backupParameters", &aniBackupParameters);
     if (status != ANI_OK) {
