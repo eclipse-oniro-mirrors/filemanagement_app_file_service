@@ -113,7 +113,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         HILOGE("get field manifestFd fail, ret=%{public}d", status);
         return false;
     }
-    data.manifestFd = std::make_shared<UniqueFd>(manifestFd);
+    UniqueFd manifestFdOwner(manifestFd);
     ani_ref aniBackupParameters {};
     status = env->Object_GetFieldByName_Ref(dataObj, "backupParameters", &aniBackupParameters);
     if (status != ANI_OK) {
@@ -131,6 +131,7 @@ bool IncrementalBackupSession::ParseBIncrementalData(ani_env* env, ani_object da
         return false;
     }
     data.lastIncrementalTime = lastIncrementalTime;
+    data.manifestFd = std::make_shared<UniqueFd>(manifestFdOwner.Release());
     data.backupPriority = backupPriority;
     return true;
 }
