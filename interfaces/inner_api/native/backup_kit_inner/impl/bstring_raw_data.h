@@ -41,7 +41,6 @@ struct BStringRawData {
         if (length > 0 && memcpy_s(serializedData.data() + sizeof(length), length, in.data(), length) != 0) {
             return EINVAL;
         }
- 
         data = reinterpret_cast<const void *>(serializedData.data());
         size = serializedData.length();
         return 0;
