@@ -1220,10 +1220,14 @@ ErrCode Service::GetBackupDataSize(bool isPreciseScan, const std::vector<BIncrem
             return BError(BError::Codes::SA_INVAL_ARG);
         }
         CounterHelper counterHelper(session_, __PRETTY_FUNCTION__);
-        onScanning_.store(true);
         ErrCode ret = VerifyCaller();
         if (ret != ERR_OK) {
             return BError(BError::Codes::SA_INVAL_ARG, "verify caller failed");
+        }
+        bool expected = false;
+        if (!onScanning_.compare_exchange_strong(expected, true)) {
+            HILOGE("GetBackupDataSize error, another scanning is in progress");
+            return BError(BError::Codes::SA_INVAL_ARG);
         }
         const int userId = GetUserIdDefault();
         std::vector<BIncrementalData> safeList = bundleNameList;

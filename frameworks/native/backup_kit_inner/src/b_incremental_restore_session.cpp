@@ -22,6 +22,7 @@
 #include "service_client.h"
 #include "service_reverse.h"
 #include "b_utils/string_utils.h"
+#include "b_resources/b_constants.h"
 
 namespace OHOS::FileManagement::Backup {
 using namespace std;
