@@ -13,6 +13,19 @@
  * limitations under the License.
  */
  
+namespace {
+void MockHapCaller(const std::string &callerBundleName)
+{
+    EXPECT_CALL(*ServiceTest::token, IsSystemAppByFullTokenID(_)).WillRepeatedly(Return(true));
+    EXPECT_CALL(*ServiceTest::token, GetHapTokenInfo(_, _))
+        .WillRepeatedly(Invoke([callerBundleName](Security::AccessToken::AccessTokenID,
+            Security::AccessToken::HapTokenInfo &hapTokenInfo) {
+            hapTokenInfo.bundleName = callerBundleName;
+            return 0;
+        }));
+}
+} // namespace
+
 /**
  * @tc.number: SUB_Service_CreateAncoBackupTask_0000
  * @tc.name: SUB_Service_CreateAncoBackupTask_0000
@@ -1221,15 +1234,18 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFilePrecheck_0000, testing::ext::TestSi
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillOnce(Return(true));
         ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
         EXPECT_EQ(ret, ERR_OK);
 
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillOnce(Return(false));
         ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
         EXPECT_EQ(ret, BError(BError::Codes::SA_REFUSED_ACT).GetCode());
@@ -1262,7 +1278,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFilePrecheck_0001, testing::ext::TestSi
             .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)).Times(0);
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE)).Times(0);
         auto backupService = EnhanceServiceManager::GetInstance().service_;
         EnhanceServiceManager::GetInstance().service_ = nullptr;
         ErrCode ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
@@ -1294,14 +1311,16 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0000, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_NE(ret, ERR_OK);
 
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*session, GetExtConnection(_)).WillRepeatedly(Return(connect));
@@ -1345,15 +1364,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0001, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0001";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/../src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
@@ -1378,15 +1399,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0002, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0002";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillOnce(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1425,7 +1448,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0003, testing::ext::TestSize.Level
             .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)).Times(0);
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE)).Times(0);
         EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(_, _)).Times(0);
         auto backupService = EnhanceServiceManager::GetInstance().service_;
         EnhanceServiceManager::GetInstance().service_ = nullptr;
@@ -1454,15 +1478,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0004, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0004";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1496,15 +1522,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0005, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0005";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1571,15 +1599,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0007, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0007";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1618,15 +1648,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0008, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0008";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1665,15 +1697,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0009, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0009";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1712,15 +1746,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0010, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0010";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1755,15 +1791,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0011, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0011";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1802,15 +1840,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0012, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0012";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1849,15 +1889,17 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0013, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0013";
     try {
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
@@ -1895,11 +1937,13 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0014, testing::ext::TestSize.Level
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillOnce(Return(true));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
@@ -1934,11 +1978,13 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0015, testing::ext::TestSize.Level
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
-        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+        EXPECT_CALL(*mockEnhanceService,
+            CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, BConstants::BUNDLE_DATA_CLONE))
             .WillOnce(Return(true));
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
             .WillOnce(DoAll(SetArgReferee<1>(1234), SetArgReferee<2>(5678), SetArgReferee<3>(true),

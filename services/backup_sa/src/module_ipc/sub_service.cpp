@@ -2133,9 +2133,10 @@ ErrCode Service::MigrateFilePrecheck(const std::string &bundleName, const BPathI
         HILOGE("enhance service is not loaded, bundleName:%{public}s", bundleName.c_str());
         return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
     }
-    if (!enhanceService->VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)) {
-        HILOGE("VerifyCaller failed, tag:%{public}s, bundleName:%{public}s",
-            BConstants::MIGRATE_FILE_VERIFY_TAG.c_str(), bundleName.c_str());
+    std::string callerName = GetCallerName();
+    if (!enhanceService->CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, callerName)) {
+        HILOGE("CheckCallerPermission failed, tag:%{public}s, caller:%{public}s",
+            BConstants::MIGRATE_FILE_VERIFY_TAG.c_str(), callerName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
     }
     MigrateFileParam moveParam;

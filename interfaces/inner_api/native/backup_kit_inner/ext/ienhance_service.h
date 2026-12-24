@@ -119,13 +119,14 @@ public:
      */
     virtual ErrCode GetErrnoSkipConfig(const std::string &bundleName, std::string &config) = 0;
     /**
-     * @brief 按 tag 校验调用方是否在白名单内
+     * @brief 校验调用方在指定场景下是否拥有权限
      *
      * @param tag 校验场景标识
-     * @return true 校验通过；false 拒绝
-     * @note 由闭源 enhanceService 按 tag 校验调用方身份与白名单
+     * @param callerBundleName 调用方包名
+     * @return true 拥有权限；false 无权限
+     * @note 由闭源 enhanceService 按 tag 与调用方包名校验权限
      */
-    virtual bool VerifyCaller(const std::string &tag) = 0;
+    virtual bool CheckCallerPermission(const std::string &tag, const std::string &callerBundleName) = 0;
     /**
      * @brief 根据迁移目标路径获取路径映射的 uid、gid
      *
