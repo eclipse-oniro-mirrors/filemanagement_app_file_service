@@ -54,7 +54,6 @@ struct BStringRawData {
         }
         uint32_t length = 0;
         if (memcpy_s(&length, headerLen, data, headerLen) != 0) {
- 
             return EINVAL;
         }
         if (length == 0 || length > MAX_IPC_STRING_SIZE || length + headerLen != size) {
