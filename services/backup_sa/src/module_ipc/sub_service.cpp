@@ -2134,8 +2134,8 @@ ErrCode Service::MigrateFilePrecheck(const std::string &bundleName, const BPathI
         return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
     }
     std::string callerName = GetCallerName();
-    if (!enhanceService->CheckCallerPermission(BConstants::MIGRATE_FILE_VERIFY_TAG, callerName)) {
-        HILOGE("CheckCallerPermission failed, tag:%{public}s, caller:%{public}s",
+    if (!enhanceService->CheckFileMigratePermission(BConstants::MIGRATE_FILE_VERIFY_TAG, callerName)) {
+        HILOGE("CheckFileMigratePermission failed, tag:%{public}s, caller:%{public}s",
             BConstants::MIGRATE_FILE_VERIFY_TAG.c_str(), callerName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
     }

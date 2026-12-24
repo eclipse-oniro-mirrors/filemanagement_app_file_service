@@ -119,14 +119,14 @@ public:
      */
     virtual ErrCode GetErrnoSkipConfig(const std::string &bundleName, std::string &config) = 0;
     /**
-     * @brief 校验调用方在指定场景下是否拥有权限
+     * @brief 校验调用方在指定文件迁移场景下是否拥有权限
      *
      * @param tag 校验场景标识
      * @param callerBundleName 调用方包名
      * @return true 拥有权限；false 无权限
-     * @note 由闭源 enhanceService 按 tag 与调用方包名校验权限
+     * @note 由闭源 enhanceService 按 tag 与调用方包名校验文件迁移权限
      */
-    virtual bool CheckCallerPermission(const std::string &tag, const std::string &callerBundleName) = 0;
+    virtual bool CheckFileMigratePermission(const std::string &tag, const std::string &callerBundleName) = 0;
     /**
      * @brief 根据迁移目标路径获取路径映射的 uid、gid
      *
