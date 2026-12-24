@@ -16,6 +16,7 @@
 #ifndef OHOS_FILEMGMT_BACKUP_BACKUP_UNTAR_FILE_H
 #define OHOS_FILEMGMT_BACKUP_BACKUP_UNTAR_FILE_H
 
+#include <mutex>
 #include <utime.h>
 
 #include "tar_file.h"
@@ -230,6 +231,7 @@ private:
 private:
     std::string rootPath_ {};
 
+    std::mutex mutex_;
     FILE *tarFilePtr_ {nullptr};
     off_t tarFileSize_ {0};
     off_t tarFileBlockCnt_ {0};
