@@ -1080,7 +1080,7 @@ HWTEST_F(ServiceTest, SUB_Service_GetMigrateUidGid_0000, testing::ext::TestSize.
         auto backupService = EnhanceServiceManager::GetInstance().service_;
         EnhanceServiceManager::GetInstance().service_ = nullptr;
         ErrCode ret = service->GetMigrateUidGid("mapped_path", "bundleName", 100, uid, gid);
-        EXPECT_NE(ret, ERR_OK);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE).GetCode());
         EnhanceServiceManager::GetInstance().service_ = backupService;
 
         EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
@@ -1245,7 +1245,7 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFilePrecheck_0000, testing::ext::TestSi
 /**
  * @tc.number: SUB_Service_MigrateFilePrecheck_0001
  * @tc.name: SUB_Service_MigrateFilePrecheck_0001
- * @tc.desc: 测试 enhanceService 不可用时 MigrateFilePrecheck 跳过白名单校验
+ * @tc.desc: 测试 enhanceService 不可用时 MigrateFilePrecheck 直接返回错误
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -1266,7 +1266,7 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFilePrecheck_0001, testing::ext::TestSi
         auto backupService = EnhanceServiceManager::GetInstance().service_;
         EnhanceServiceManager::GetInstance().service_ = nullptr;
         ErrCode ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
-        EXPECT_EQ(ret, ERR_OK);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE).GetCode());
         EnhanceServiceManager::GetInstance().service_ = backupService;
         service->session_ = nullptr;
     } catch (...) {
@@ -1408,7 +1408,7 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0002, testing::ext::TestSize.Level
 /**
  * @tc.number: SUB_Service_MigrateFile_0003
  * @tc.name: SUB_Service_MigrateFile_0003
- * @tc.desc: 测试 MigrateFile enhance service 不可用分支，返回 SA_INVAL_ARG
+ * @tc.desc: 测试 enhance 服务不可用时预检查返回 SA_ENHANCE_SERVICE_UNAVAILABLE
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -1425,14 +1425,12 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0003, testing::ext::TestSize.Level
             .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
-        EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
-        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
-        EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(BError(BError::Codes::SA_INVAL_ARG).GetCode(), _))
-            .WillOnce(Return(ERR_OK));
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)).Times(0);
+        EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(_, _)).Times(0);
         auto backupService = EnhanceServiceManager::GetInstance().service_;
         EnhanceServiceManager::GetInstance().service_ = nullptr;
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
-        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(ret, BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE).GetCode());
         EnhanceServiceManager::GetInstance().service_ = backupService;
         service->session_ = nullptr;
     } catch (...) {

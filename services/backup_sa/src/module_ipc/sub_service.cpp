@@ -2026,7 +2026,7 @@ ErrCode Service::GetMigrateUidGid(const std::string &destPath, const std::string
     auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
     if (!enhanceService) {
         HILOGE("enhance service is not loaded");
-        return BError(BError::Codes::SA_INVAL_ARG, "enhance service is not loaded").GetCode();
+        return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
     }
     bool usePathUidGid = false;
     ErrCode ret = enhanceService->GetMigrateUidGidByPath(destPath, uid, gid, usePathUidGid);
@@ -2131,7 +2131,9 @@ ErrCode Service::MigrateFilePrecheck(const std::string &bundleName, const BPathI
     auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
     if (enhanceService == nullptr) {
         HILOGE("enhance service is not loaded, bundleName:%{public}s", bundleName.c_str());
-    } else if (!enhanceService->VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)) {
+        return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
+    }
+    if (!enhanceService->VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)) {
         HILOGE("VerifyCaller failed, tag:%{public}s, bundleName:%{public}s",
             BConstants::MIGRATE_FILE_VERIFY_TAG.c_str(), bundleName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
