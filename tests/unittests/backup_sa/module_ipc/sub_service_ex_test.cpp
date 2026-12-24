@@ -1995,7 +1995,7 @@ HWTEST_F(ServiceTest, SUB_Service_GetApkFileHandle_0000, testing::ext::TestSize.
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
-        EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
+        EXPECT_CALL(*bms, GetUidGidForBundleName(BConstants::BUNDLE_DATA_CLONE, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         FileBackupResultMsg resultMsg;
         ResultParam resParam;

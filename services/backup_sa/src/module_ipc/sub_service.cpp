@@ -2264,13 +2264,12 @@ ErrCode Service::GetApkFileHandle(const std::string &path, const std::string &fi
         HILOGE("GetApkFileHandle failed: session is empty");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
-    const std::string CLONE_BUNDLE_NAME = "com.huawei.hmos.dataclone";
     int32_t userId = session_->GetSessionUserId();
     uid_t uid = UINT32_MAX;
     gid_t gid = UINT32_MAX;
-    if (!BundleMgrAdapter::GetUidGidForBundleName(CLONE_BUNDLE_NAME, userId, uid, gid)) {
+    if (!BundleMgrAdapter::GetUidGidForBundleName(BConstants::BUNDLE_DATA_CLONE, userId, uid, gid)) {
         HILOGE("GetApkFileHandle failed: GetUidGidForBundleName failed for clone bundle, bundleName=%{public}s",
-            CLONE_BUNDLE_NAME.c_str());
+            BConstants::BUNDLE_DATA_CLONE.c_str());
         return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed for clone bundle").GetCode();
     }
 
