@@ -39,6 +39,7 @@ using ErrCode = OHOS::FileManagement::Backup::ErrCode;
 using SAUtils = OHOS::FileManagement::Backup::SAUtils;
 using UniqueFd = OHOS::UniqueFd;
 using BIncrementalData = OHOS::FileManagement::Backup::BIncrementalData;
+using OHOS::FileManagement::Backup::DuplicateManifestFd;
 using BIncrementalRestoreSession = OHOS::FileManagement::Backup::BIncrementalRestoreSession;
 using BIncrementalBackupSession = OHOS::FileManagement::Backup::BIncrementalBackupSession;
 using ServiceClient = OHOS::FileManagement::Backup::ServiceClient;
@@ -652,7 +653,7 @@ public:
             BIncrementalData data;
             data.bundleName = std::string(it->incrementalBackupTime.bundleName);
             data.lastIncrementalTime = it->incrementalBackupTime.lastIncrementalTime;
-            data.manifestFd = it->fileManifestData.manifestFd;
+            data.manifestFd = std::make_shared<UniqueFd>(DuplicateManifestFd(it->fileManifestData.manifestFd));
             if (it->backupParams.parameters.has_value())
             {
                 data.backupParameters = std::string(it->backupParams.parameters.value());
@@ -687,7 +688,7 @@ public:
             BIncrementalData data;
             data.bundleName = std::string(it->incrementalBackupTime.bundleName);
             data.lastIncrementalTime = it->incrementalBackupTime.lastIncrementalTime;
-            data.manifestFd = it->fileManifestData.manifestFd;
+            data.manifestFd = std::make_shared<UniqueFd>(DuplicateManifestFd(it->fileManifestData.manifestFd));
             if (it->backupParams.parameters.has_value())
             {
                 data.backupParameters = std::string(it->backupParams.parameters.value());

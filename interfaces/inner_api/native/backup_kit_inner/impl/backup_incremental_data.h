@@ -18,6 +18,8 @@
 
 #include <memory>
 #include <string>
+#include <unistd.h>
+#include <utility>
 
 #include "parcel.h"
 #include "unique_fd.h"
@@ -25,14 +27,18 @@
 namespace OHOS::FileManagement::Backup {
 struct BIncrementalData : public Parcelable {
     std::string bundleName;
-    int64_t lastIncrementalTime;
-    int32_t manifestFd;
+    int64_t lastIncrementalTime = 0;
+    std::shared_ptr<UniqueFd> manifestFd;
     std::string backupParameters;
-    int32_t backupPriority;
+    int32_t backupPriority = 0;
 
     BIncrementalData() = default;
-    BIncrementalData(std::string name, int64_t nTime, int fd = -1, std::string parameters = "", int32_t priority = 0)
-        : bundleName(name), lastIncrementalTime(nTime), manifestFd(fd), backupParameters(parameters),
+    BIncrementalData(std::string name, int64_t nTime, UniqueFd fd = UniqueFd(-1),
+        std::string parameters = "", int32_t priority = 0)
+        : bundleName(std::move(name)),
+          lastIncrementalTime(nTime),
+          manifestFd(std::make_shared<UniqueFd>(std::move(fd))),
+          backupParameters(std::move(parameters)),
           backupPriority(priority)
     {
     }
@@ -42,6 +48,14 @@ struct BIncrementalData : public Parcelable {
     bool Marshalling(Parcel &parcel) const override;
     static BIncrementalData *Unmarshalling(Parcel &parcel);
 };
+
+inline UniqueFd DuplicateManifestFd(int32_t fd)
+{
+    if (fd < 0) {
+        return UniqueFd(-1);
+    }
+    return UniqueFd(dup(fd));
+}
 } // namespace OHOS::FileManagement::Backup
 
 #endif // OHOS_FILEMGMT_BACKUP_BACKUP_INCREMENTAL_DATA_H

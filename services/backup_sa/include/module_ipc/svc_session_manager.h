@@ -72,7 +72,7 @@ struct BackupExtInfo {
     uint32_t startTime;
     int64_t dataSize;
     int64_t lastIncrementalTime;
-    int32_t manifestFd;
+    std::shared_ptr<UniqueFd> manifestFd;
     std::string backupParameters;
     int32_t backupPriority;
     std::string extInfo;

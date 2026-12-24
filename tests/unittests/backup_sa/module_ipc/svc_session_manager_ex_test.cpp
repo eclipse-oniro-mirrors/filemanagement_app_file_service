@@ -896,3 +896,523 @@ HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_UpdateDfxInfo_0300, testin
     }
     GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_UpdateDfxInfo_0300";
 }
+
+/**
+ * @tc.number: SUB_backup_sa_session_SetIncrementalData_0200
+ * @tc.name: SUB_backup_sa_session_SetIncrementalData_0200
+ * @tc.desc: 测试 SetIncrementalData 接管 manifestFd 并在覆盖或失败时关闭
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_SetIncrementalData_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_SetIncrementalData_0200";
+    try {
+        EXPECT_TRUE(sessionManagerPtr_ != nullptr);
+        sessionManagerPtr_->impl_.backupExtNameMap.clear();
+        sessionManagerPtr_->impl_.clientToken = CLIENT_TOKEN_ID;
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData data;
+        data.bundleName = BUNDLE_NAME;
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
+        sessionManagerPtr_->SetIncrementalData(data);
+        data.manifestFd.reset();
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd->Get(), fd);
+
+        int32_t nextFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(nextFd, 0);
+        BIncrementalData nextData;
+        nextData.bundleName = BUNDLE_NAME;
+        nextData.manifestFd = std::make_shared<UniqueFd>(nextFd);
+        sessionManagerPtr_->SetIncrementalData(nextData);
+        nextData.manifestFd.reset();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+        EXPECT_EQ(fcntl(nextFd, F_GETFD), 0);
+
+        EXPECT_EQ(sessionManagerPtr_->GetIncrementalManifestFd(BUNDLE_NAME), nextFd);
+        EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd, nullptr);
+        EXPECT_EQ(fcntl(nextFd, F_GETFD), 0);
+        close(nextFd);
+
+        int32_t missingFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(missingFd, 0);
+        BIncrementalData missingData;
+        missingData.bundleName = "notExistBundle";
+        missingData.manifestFd = std::make_shared<UniqueFd>(missingFd);
+        sessionManagerPtr_->SetIncrementalData(missingData);
+        missingData.manifestFd.reset();
+        EXPECT_EQ(fcntl(missingFd, F_GETFD), -1);
+
+        sessionManagerPtr_->impl_.backupExtNameMap.clear();
+        sessionManagerPtr_->impl_.clientToken = 0;
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by SetIncrementalData_0200.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_SetIncrementalData_0200";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_GetIncrementalManifestFd_0200
+ * @tc.name: SUB_backup_sa_session_GetIncrementalManifestFd_0200
+ * @tc.desc: 测试 manifestFd 取出即转移所有权，并在条目清理或会话退出时关闭
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_GetIncrementalManifestFd_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_GetIncrementalManifestFd_0200";
+    try {
+        EXPECT_TRUE(sessionManagerPtr_ != nullptr);
+        sessionManagerPtr_->impl_.backupExtNameMap.clear();
+        sessionManagerPtr_->impl_.clientToken = CLIENT_TOKEN_ID;
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd = std::make_shared<UniqueFd>(fd);
+        EXPECT_EQ(sessionManagerPtr_->GetIncrementalManifestFd(BUNDLE_NAME), fd);
+        EXPECT_EQ(sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd, nullptr);
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        close(fd);
+
+        int32_t removeFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(removeFd, 0);
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd = std::make_shared<UniqueFd>(removeFd);
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].appendNum = 1;
+        sessionManagerPtr_->RemoveExtInfo(BUNDLE_NAME);
+        EXPECT_EQ(fcntl(removeFd, F_GETFD), -1);
+
+        int32_t deactiveFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(deactiveFd, 0);
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME] = {};
+        sessionManagerPtr_->impl_.backupExtNameMap[BUNDLE_NAME].manifestFd = std::make_shared<UniqueFd>(deactiveFd);
+        sessionManagerPtr_->impl_.clientProxy = remote_;
+        EXPECT_EQ(sessionManagerPtr_->Deactive(nullptr, true), BError(BError::Codes::OK).GetCode());
+        EXPECT_EQ(fcntl(deactiveFd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by GetIncrementalManifestFd_0200.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_GetIncrementalManifestFd_0200";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_0100
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_0100
+ * @tc.desc: 测试 BIncrementalData 接管 manifestFd 并在最后一个持有者销毁时关闭
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_0100, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_0100";
+    try {
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData data;
+        EXPECT_EQ(data.manifestFd, nullptr);
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
+        ASSERT_NE(data.manifestFd, nullptr);
+        EXPECT_EQ(data.manifestFd->Get(), fd);
+
+        {
+            BIncrementalData copy = data;
+            data.manifestFd.reset();
+            EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+            copy.manifestFd.reset();
+            EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+        }
+
+        int32_t constructedFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(constructedFd, 0);
+        BIncrementalData constructed("bundle", 1, UniqueFd(constructedFd), "params", 1);
+        ASSERT_NE(constructed.manifestFd, nullptr);
+        EXPECT_EQ(constructed.manifestFd->Get(), constructedFd);
+        constructed.manifestFd.reset();
+        EXPECT_EQ(fcntl(constructedFd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by BIncrementalData_0100.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_0100";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_0200
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_0200
+ * @tc.desc: 测试 BIncrementalData 序列化往返后由接收方独立持有并关闭 manifestFd
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_0200, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_0200";
+    try {
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData source;
+        source.bundleName = BUNDLE_NAME;
+        source.lastIncrementalTime = 1;
+        source.manifestFd = std::make_shared<UniqueFd>(fd);
+        source.backupParameters = "params";
+        source.backupPriority = 1;
+        ASSERT_NE(source.manifestFd, nullptr);
+        int32_t sourceFd = source.manifestFd->Get();
+        ASSERT_EQ(sourceFd, fd);
+        MessageParcel parcel;
+        ASSERT_TRUE(source.Marshalling(parcel));
+        parcel.RewindRead(0);
+        BIncrementalData target;
+        ASSERT_TRUE(target.ReadFromParcel(parcel));
+        EXPECT_EQ(target.bundleName, BUNDLE_NAME);
+        EXPECT_EQ(target.lastIncrementalTime, 1);
+        EXPECT_EQ(target.backupParameters, "params");
+        EXPECT_EQ(target.backupPriority, 1);
+        ASSERT_NE(target.manifestFd, nullptr);
+        int32_t targetFd = target.manifestFd->Get();
+        ASSERT_GE(targetFd, 0);
+        EXPECT_NE(targetFd, sourceFd);
+        EXPECT_EQ(fcntl(targetFd, F_GETFD), 0);
+        target.manifestFd.reset();
+        EXPECT_EQ(fcntl(targetFd, F_GETFD), -1);
+        EXPECT_EQ(fcntl(sourceFd, F_GETFD), 0);
+        source.manifestFd.reset();
+        EXPECT_EQ(fcntl(sourceFd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by BIncrementalData_0200.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_0200";
+}
+
+namespace {
+constexpr size_t PARCEL_CAPACITY_SMALL = 64;
+constexpr size_t PARCEL_CAPACITY_MEDIUM = 128;
+constexpr size_t BUNDLE_LEN_TOO_LONG = 64;
+constexpr size_t BUNDLE_LEN_INT64_FAIL = 52;
+constexpr size_t PARAMS_LEN_PARAMS_FAIL = 44;
+constexpr size_t BUNDLE_LEN_PRIORITY_FAIL = 3;
+constexpr size_t PARAMS_LEN_PRIORITY_FAIL = 40;
+constexpr size_t PARAMS_LEN_VALIDITY_FAIL = 39;
+constexpr size_t PARAMS_LEN_FD_FAIL = 99;
+constexpr char STRING_FILL_CHAR = 'a';
+} // namespace
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0100
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0100
+ * @tc.desc: 测试 manifestFd 为空时序列化与反序列化
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0100";
+    try {
+        BIncrementalData source;
+        source.bundleName = BUNDLE_NAME;
+        source.lastIncrementalTime = 1;
+        source.backupParameters = "params";
+        source.backupPriority = 1;
+        EXPECT_EQ(source.manifestFd, nullptr);
+        MessageParcel parcel;
+        EXPECT_TRUE(source.Marshalling(parcel));
+        parcel.RewindRead(0);
+        BIncrementalData target;
+        EXPECT_TRUE(target.ReadFromParcel(parcel));
+        EXPECT_EQ(target.bundleName, BUNDLE_NAME);
+        EXPECT_EQ(target.lastIncrementalTime, 1);
+        EXPECT_EQ(target.backupParameters, "params");
+        EXPECT_EQ(target.backupPriority, 1);
+        EXPECT_EQ(target.manifestFd, nullptr);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0100.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0100";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0200
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0200
+ * @tc.desc: 测试 manifestFd 持有 -1 时按无效 fd 序列化
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0200,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0200";
+    try {
+        BIncrementalData source("bundle", 1);
+        ASSERT_NE(source.manifestFd, nullptr);
+        EXPECT_EQ(source.manifestFd->Get(), -1);
+        MessageParcel parcel;
+        EXPECT_TRUE(source.Marshalling(parcel));
+        parcel.RewindRead(0);
+        BIncrementalData target;
+        EXPECT_TRUE(target.ReadFromParcel(parcel));
+        EXPECT_EQ(target.manifestFd, nullptr);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0200.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0200";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0300
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0300
+ * @tc.desc: 测试 bundleName 写入失败时 Marshalling 返回 false
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0300,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0300";
+    try {
+        BIncrementalData source;
+        source.bundleName = string(BUNDLE_LEN_TOO_LONG, STRING_FILL_CHAR);
+        MessageParcel parcel;
+        parcel.maxDataCapacity_ = PARCEL_CAPACITY_SMALL;
+        EXPECT_FALSE(source.Marshalling(parcel));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0300.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0300";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0400
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0400
+ * @tc.desc: 测试 lastIncrementalTime 写入失败时 Marshalling 返回 false
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0400,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0400";
+    try {
+        BIncrementalData source;
+        source.bundleName = string(BUNDLE_LEN_INT64_FAIL, STRING_FILL_CHAR);
+        MessageParcel parcel;
+        parcel.maxDataCapacity_ = PARCEL_CAPACITY_SMALL;
+        EXPECT_FALSE(source.Marshalling(parcel));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0400.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0400";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0500
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0500
+ * @tc.desc: 测试 backupParameters 写入失败时 Marshalling 返回 false
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0500,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0500";
+    try {
+        BIncrementalData source;
+        source.bundleName = "b";
+        source.backupParameters = string(PARAMS_LEN_PARAMS_FAIL, STRING_FILL_CHAR);
+        MessageParcel parcel;
+        parcel.maxDataCapacity_ = PARCEL_CAPACITY_SMALL;
+        EXPECT_FALSE(source.Marshalling(parcel));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0500.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0500";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0600
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0600
+ * @tc.desc: 测试 backupPriority 写入失败时 Marshalling 返回 false
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0600,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0600";
+    try {
+        BIncrementalData source;
+        source.bundleName = string(BUNDLE_LEN_PRIORITY_FAIL, STRING_FILL_CHAR);
+        source.backupParameters = string(PARAMS_LEN_PRIORITY_FAIL, STRING_FILL_CHAR);
+        MessageParcel parcel;
+        parcel.maxDataCapacity_ = PARCEL_CAPACITY_SMALL;
+        EXPECT_FALSE(source.Marshalling(parcel));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0600.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0600";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0700
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0700
+ * @tc.desc: 测试 manifestFd 有效性标志写入失败时 Marshalling 返回 false
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0700,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0700";
+    try {
+        BIncrementalData source;
+        source.bundleName = string(BUNDLE_LEN_PRIORITY_FAIL, STRING_FILL_CHAR);
+        source.backupParameters = string(PARAMS_LEN_VALIDITY_FAIL, STRING_FILL_CHAR);
+        MessageParcel parcel;
+        parcel.maxDataCapacity_ = PARCEL_CAPACITY_SMALL;
+        EXPECT_FALSE(source.Marshalling(parcel));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0700.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0700";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_Marshalling_0800
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_Marshalling_0800
+ * @tc.desc: 测试 manifestFd 写入失败时 Marshalling 返回 false
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_Marshalling_0800,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_Marshalling_0800";
+    try {
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData source;
+        source.bundleName = string(BUNDLE_LEN_PRIORITY_FAIL, STRING_FILL_CHAR);
+        source.backupParameters = string(PARAMS_LEN_FD_FAIL, STRING_FILL_CHAR);
+        source.manifestFd = std::make_shared<UniqueFd>(fd);
+        MessageParcel parcel;
+        parcel.maxDataCapacity_ = PARCEL_CAPACITY_MEDIUM;
+        EXPECT_FALSE(source.Marshalling(parcel));
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        source.manifestFd.reset();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by Marshalling_0800.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_Marshalling_0800";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0100
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0100
+ * @tc.desc: 测试 ReadFromParcel 各字段读取失败分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0100,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0100";
+    try {
+        MessageParcel parcel;
+        BIncrementalData target;
+        EXPECT_FALSE(target.ReadFromParcel(parcel));
+        parcel.WriteString(BUNDLE_NAME);
+        parcel.RewindRead(0);
+        EXPECT_FALSE(target.ReadFromParcel(parcel));
+        parcel.WriteInt64(1);
+        parcel.RewindRead(0);
+        EXPECT_FALSE(target.ReadFromParcel(parcel));
+        parcel.WriteString("params");
+        parcel.RewindRead(0);
+        EXPECT_FALSE(target.ReadFromParcel(parcel));
+        parcel.WriteInt32(1);
+        parcel.RewindRead(0);
+        EXPECT_FALSE(target.ReadFromParcel(parcel));
+        parcel.WriteInt32(0);
+        parcel.RewindRead(0);
+        EXPECT_TRUE(target.ReadFromParcel(parcel));
+        EXPECT_EQ(target.bundleName, BUNDLE_NAME);
+        EXPECT_EQ(target.lastIncrementalTime, 1);
+        EXPECT_EQ(target.backupParameters, "params");
+        EXPECT_EQ(target.backupPriority, 1);
+        EXPECT_EQ(target.manifestFd, nullptr);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by ReadFromParcel_0100.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0100";
+}
+
+/**
+ * @tc.number: SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0200
+ * @tc.name: SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0200
+ * @tc.desc: 测试 manifestFd 有效标志为真但读取 fd 失败
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: I6F3GV
+ */
+HWTEST_F(SvcSessionManagerTest, SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0200,
+    testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-begin SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0200";
+    try {
+        MessageParcel parcel;
+        parcel.WriteString(BUNDLE_NAME);
+        parcel.WriteInt64(1);
+        parcel.WriteString("params");
+        parcel.WriteInt32(1);
+        parcel.WriteInt32(1);
+        BIncrementalData target;
+        EXPECT_FALSE(target.ReadFromParcel(parcel));
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "SvcSessionManagerTest-an exception occurred by ReadFromParcel_0200.";
+    }
+    GTEST_LOG_(INFO) << "SvcSessionManagerTest-end SUB_backup_sa_session_BIncrementalData_ReadFromParcel_0200";
+}

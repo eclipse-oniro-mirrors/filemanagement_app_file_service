@@ -32,6 +32,7 @@
 #include "service_reverse.h"
 #include "service_stub.h"
 #include "securec.h"
+#include "unique_fd.h"
 #include "system_ability.h"
 
 using namespace std;
@@ -66,11 +67,12 @@ void GetBundleNamesData(const uint8_t *data, size_t size, vector<BIncrementalDat
     int len = (blob - minLen) >> 1;
     for (size_t i = 0, pos = 1; i < loop; i++, pos += blob) {
         int64_t nTime = fdp.ConsumeIntegral<int64_t>();
-        int fd = fdp.ConsumeIntegral<int>();
+        int32_t fd = fdp.ConsumeIntegral<int32_t>();
         int32_t priority = fdp.ConsumeIntegral<int32_t>();
         string name(reinterpret_cast<const char*>(data + pos + minLen), len);
         string parameters(reinterpret_cast<const char*>(data + pos + len + minLen), len);
-        BIncrementalData incrementaData(name, nTime, fd, parameters, priority);
+        UniqueFd manifestFd(fd >= 0 ? dup(fd) : -1);
+        BIncrementalData incrementaData(name, nTime, std::move(manifestFd), parameters, priority);
         bundleNames.push_back(incrementaData);
     }
 }

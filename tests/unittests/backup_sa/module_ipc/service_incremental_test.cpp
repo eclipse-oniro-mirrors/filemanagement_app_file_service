@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <future>
 #include <gtest/gtest.h>
 
@@ -3192,4 +3193,92 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_DefaultAppExtManageInfo_
     }
     GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_DefaultAppExtManageInfo_0000";
 }
+
+/**
+ * @tc.number: SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0200
+ * @tc.name: SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0200
+ * @tc.desc: 测试 GetLocalCapabilitiesIncremental 关闭未消费的 manifestFd
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0200,
+    TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-begin SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0200";
+    try {
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData data;
+        data.bundleName = "bundleName";
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
+        vector<BIncrementalData> bundleNames = {data, data};
+        data.manifestFd.reset();
+        auto session_ = service->session_;
+        service->session_ = nullptr;
+        int outFd = -1;
+        service->GetLocalCapabilitiesIncremental(bundleNames, outFd);
+        service->session_ = session_;
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        EXPECT_EQ(outFd, BConstants::INVALID_FD_NUM);
+        bundleNames.clear();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by GetLocalCapabilitiesIncremental_0200.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_GetLocalCapabilitiesIncremental_0200";
+}
+
+/**
+ * @tc.number: SUB_ServiceIncremental_AppendBundlesIncrementalBackupSession_0200
+ * @tc.name: SUB_ServiceIncremental_AppendBundlesIncrementalBackupSession_0200
+ * @tc.desc: 测试 AppendBundlesIncrementalBackupSession 提前失败时关闭 manifestFd
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: issueIAKC3I
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_AppendBundlesIncrementalBackupSession_0200,
+    TestSize.Level1)
+{
+    GTEST_LOG_(INFO) <<
+        "ServiceIncrementalTest-begin SUB_ServiceIncremental_AppendBundlesIncrementalBackupSession_0200";
+    try {
+        int32_t fd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(fd, 0);
+        BIncrementalData data;
+        data.bundleName = "bundleName";
+        data.manifestFd = std::make_shared<UniqueFd>(fd);
+        std::vector<BIncrementalData> bundles = {data};
+        data.manifestFd.reset();
+
+        service->isOccupyingSession_ = true;
+        ErrCode ret = service->AppendBundlesIncrementalBackupSession(bundles);
+        service->isOccupyingSession_ = false;
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(fcntl(fd, F_GETFD), 0);
+        bundles.clear();
+        EXPECT_EQ(fcntl(fd, F_GETFD), -1);
+
+        int32_t verifyFd = open("/dev/null", O_RDONLY);
+        ASSERT_GE(verifyFd, 0);
+        data.manifestFd = std::make_shared<UniqueFd>(verifyFd);
+        bundles = {data};
+        data.manifestFd.reset();
+        EXPECT_CALL(*srvMock, VerifyCaller(_)).WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        ret = service->AppendBundlesIncrementalBackupSession(bundles);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        EXPECT_EQ(fcntl(verifyFd, F_GETFD), 0);
+        bundles.clear();
+        EXPECT_EQ(fcntl(verifyFd, F_GETFD), -1);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceIncrementalTest-an exception occurred by AppendBundlesIncremental_0200.";
+    }
+    GTEST_LOG_(INFO) <<
+        "ServiceIncrementalTest-end SUB_ServiceIncremental_AppendBundlesIncrementalBackupSession_0200";
+}
+
 }
