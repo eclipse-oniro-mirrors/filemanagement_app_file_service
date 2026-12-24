@@ -1065,7 +1065,7 @@ HWTEST_F(ServiceTest, SUB_Service_AddAncoTars_0003, testing::ext::TestSize.Level
 /**
  * @tc.number: SUB_Service_GetMigrateUidGid_0000
  * @tc.name: SUB_Service_GetMigrateUidGid_0000
- * @tc.desc: 测试 GetMigrateUidGid 的ANCO_DATA_PATH分支和GetUidGidForBundleName失败分支
+ * @tc.desc: 测试 GetMigrateUidGid 路径映射和按包名获取 uid/gid 各分支
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -1077,23 +1077,41 @@ HWTEST_F(ServiceTest, SUB_Service_GetMigrateUidGid_0000, testing::ext::TestSize.
     try {
         uid_t uid = 0;
         gid_t gid = 0;
-        ErrCode ret = service->GetMigrateUidGid(BConstants::MIGRATE_ANCO_DATA_PATH, "bundleName", 100, uid, gid);
-        EXPECT_EQ(ret, ERR_OK);
-        EXPECT_EQ(uid, BConstants::SYSTEM_UID_GID);
-        EXPECT_EQ(gid, BConstants::SYSTEM_UID_GID);
+        auto backupService = EnhanceServiceManager::GetInstance().service_;
+        EnhanceServiceManager::GetInstance().service_ = nullptr;
+        ErrCode ret = service->GetMigrateUidGid("mapped_path", "bundleName", 100, uid, gid);
+        EXPECT_NE(ret, ERR_OK);
+        EnhanceServiceManager::GetInstance().service_ = backupService;
 
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(DoAll(SetArgReferee<1>(1234), SetArgReferee<2>(5678), SetArgReferee<3>(true),
+                Return(ERR_OK)));
+        ret = service->GetMigrateUidGid("mapped_path", "bundleName", 100, uid, gid);
+        EXPECT_EQ(ret, ERR_OK);
+        EXPECT_EQ(uid, 1234);
+        EXPECT_EQ(gid, 5678);
+
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _)).WillOnce(Return(false));
         ret = service->GetMigrateUidGid("normal_path", "bundleName", 100, uid, gid);
         EXPECT_NE(ret, ERR_OK);
 
         uid = 0;
         gid = 0;
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillOnce(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         ret = service->GetMigrateUidGid("normal_path", "bundleName", 100, uid, gid);
         EXPECT_EQ(ret, ERR_OK);
         EXPECT_EQ(uid, 1001);
         EXPECT_EQ(gid, 1001);
+
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        ret = service->GetMigrateUidGid("normal_path", "bundleName", 100, uid, gid);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
     } catch (...) {
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetMigrateUidGid.";
@@ -1186,7 +1204,7 @@ HWTEST_F(ServiceTest, SUB_Service_DoEnhanceOpen_0000, testing::ext::TestSize.Lev
 /**
  * @tc.number: SUB_Service_MigrateFilePrecheck_0000
  * @tc.name: SUB_Service_MigrateFilePrecheck_0000
- * @tc.desc: 测试 MigrateFilePrecheck session为空和VerifyDataClone失败分支
+ * @tc.desc: 测试 MigrateFilePrecheck session为空、白名单通过和拒绝分支
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -1200,26 +1218,65 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFilePrecheck_0000, testing::ext::TestSi
         ErrCode ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
         EXPECT_NE(ret, ERR_OK);
 
-        g_verifyDataCloneResult = true;
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
             .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillOnce(Return(true));
         ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
         EXPECT_EQ(ret, ERR_OK);
+
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillOnce(Return(false));
+        ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
+        EXPECT_EQ(ret, BError(BError::Codes::SA_REFUSED_ACT).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFilePrecheck.";
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateFilePrecheck_0000";
 }
 
+/**
+ * @tc.number: SUB_Service_MigrateFilePrecheck_0001
+ * @tc.name: SUB_Service_MigrateFilePrecheck_0001
+ * @tc.desc: 测试 enhanceService 不可用时 MigrateFilePrecheck 跳过白名单校验
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(ServiceTest, SUB_Service_MigrateFilePrecheck_0001, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFilePrecheck_0001";
+    try {
+        service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
+        BPathInfo path("/data/src", "/data/dest");
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_))
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)).Times(0);
+        auto backupService = EnhanceServiceManager::GetInstance().service_;
+        EnhanceServiceManager::GetInstance().service_ = nullptr;
+        ErrCode ret = service->MigrateFilePrecheck("bundleName", path, "test_file.txt");
+        EXPECT_EQ(ret, ERR_OK);
+        EnhanceServiceManager::GetInstance().service_ = backupService;
+        service->session_ = nullptr;
+    } catch (...) {
+        EnhanceServiceManager::GetInstance().service_ = mockEnhanceService;
+        service->session_ = nullptr;
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFilePrecheck_0001.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateFilePrecheck_0001";
+}
 /**
  * @tc.number: SUB_Service_MigrateFile_0000
  * @tc.name: SUB_Service_MigrateFile_0000
@@ -1237,7 +1294,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0000, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_NE(ret, ERR_OK);
 
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
@@ -1247,6 +1305,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0000, testing::ext::TestSize.Level
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
         EXPECT_CALL(*session, GetExtConnection(_)).WillRepeatedly(Return(connect));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*mockEnhanceService, MoveFiles(_, _)).WillOnce(Return(ERR_OK));
@@ -1264,10 +1324,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0000, testing::ext::TestSize.Level
         ret = service->MigrateFile(path, "bundleName", "");
         EXPECT_EQ(ret, ERR_OK);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile.";
     }
@@ -1287,7 +1345,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0001, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0001";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/../src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1298,10 +1357,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0001, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0001.";
     }
@@ -1311,7 +1368,7 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0001, testing::ext::TestSize.Level
 /**
  * @tc.number: SUB_Service_MigrateFile_0002
  * @tc.name: SUB_Service_MigrateFile_0002
- * @tc.desc: 测试 MigrateFile GetUidGidForBundleName 失败分支，返回 SA_INVAL_ARG
+ * @tc.desc: 测试 MigrateFile enhanceService GetMigrateUidGid 失败分支，返回 SA_INVAL_ARG
  * @tc.size: MEDIUM
  * @tc.type: FUNC
  * @tc.level Level 1
@@ -1321,7 +1378,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0002, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0002";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1330,6 +1388,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0002, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _)).WillOnce(Return(false));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(BError(BError::Codes::SA_INVAL_ARG).GetCode(), _))
@@ -1337,10 +1397,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0002, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0002.";
     }
@@ -1360,7 +1418,6 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0003, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0003";
     try {
-        g_verifyDataCloneResult = true;
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1369,8 +1426,6 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0003, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
-        EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
-            .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(BError(BError::Codes::SA_INVAL_ARG).GetCode(), _))
             .WillOnce(Return(ERR_OK));
@@ -1380,10 +1435,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0003, testing::ext::TestSize.Level
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         EnhanceServiceManager::GetInstance().service_ = backupService;
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0003.";
     }
@@ -1403,7 +1456,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0004, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0004";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1412,6 +1466,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0004, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*mockEnhanceService, MoveFiles(_, _)).WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG)));
@@ -1421,10 +1477,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0004, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0004.";
     }
@@ -1444,7 +1498,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0005, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0005";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1453,6 +1508,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0005, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*mockEnhanceService, MoveFiles(_, _)).WillOnce(Return(ERR_OK));
@@ -1464,10 +1521,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0005, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0005.";
     }
@@ -1487,7 +1542,6 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0006, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0006";
     try {
-        g_verifyDataCloneResult = true;
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1498,10 +1552,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0006, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_REFUSED_ACT).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0006.";
     }
@@ -1521,7 +1573,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0007, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0007";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1530,6 +1583,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0007, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         FileBackupResultMsg resultMsg;
@@ -1544,10 +1599,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0007, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, ERR_OK);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0007.";
     }
@@ -1567,7 +1620,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0008, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0008";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1576,6 +1630,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0008, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         FileBackupResultMsg resultMsg;
@@ -1590,10 +1646,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0008, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, ERR_OK);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0008.";
     }
@@ -1613,7 +1667,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0009, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0009";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1622,6 +1677,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0009, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         FileBackupResultMsg resultMsg;
@@ -1636,10 +1693,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0009, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, ERR_OK);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0009.";
     }
@@ -1659,7 +1714,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0010, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0010";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1668,6 +1724,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0010, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*mockEnhanceService, MoveDirectory(_, _))
@@ -1678,10 +1736,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0010, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0010.";
     }
@@ -1701,7 +1757,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0011, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0011";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1710,6 +1767,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0011, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*mockEnhanceService, MoveFiles(_, _)).WillOnce(Return(ERR_OK));
@@ -1723,10 +1782,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0011, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0011.";
     }
@@ -1747,7 +1804,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0012, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0012";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1756,6 +1814,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0012, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         FileBackupResultMsg resultMsg;
@@ -1770,10 +1830,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0012, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, ERR_OK);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0012.";
     }
@@ -1793,7 +1851,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0013, testing::ext::TestSize.Level
 {
     GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0013";
     try {
-        g_verifyDataCloneResult = true;
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillRepeatedly(Return(true));
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         BPathInfo path("/data/src", "/data/dest");
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
@@ -1802,6 +1861,8 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0013, testing::ext::TestSize.Level
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillRepeatedly(DoAll(SetArgReferee<3>(false), Return(ERR_OK)));
         EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         EXPECT_CALL(*mockEnhanceService, MoveFiles(_, _)).WillOnce(Return(ERR_OK));
@@ -1811,16 +1872,103 @@ HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0013, testing::ext::TestSize.Level
         ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
         EXPECT_EQ(ret, ERR_OK);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0013.";
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateFile_0013";
 }
 
+/**
+ * @tc.number: SUB_Service_MigrateFile_0014
+ * @tc.name: SUB_Service_MigrateFile_0014
+ * @tc.desc: 测试 MigrateFile 路径映射接口失败时返回错误并通知
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0014, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0014";
+    try {
+        service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
+        BPathInfo path("/data/src", "/data/dest");
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_))
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillOnce(Return(true));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(Return(BError(BError::Codes::SA_INVAL_ARG).GetCode()));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(BError(BError::Codes::SA_INVAL_ARG).GetCode(), _))
+            .WillOnce(Return(ERR_OK));
+        ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
+        EXPECT_EQ(ret, BError(BError::Codes::SA_INVAL_ARG).GetCode());
+        service->session_ = nullptr;
+    } catch (...) {
+        service->session_ = nullptr;
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0014.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateFile_0014";
+}
+
+/**
+ * @tc.number: SUB_Service_MigrateFile_0015
+ * @tc.name: SUB_Service_MigrateFile_0015
+ * @tc.desc: 测试 MigrateFile 命中路径映射时使用映射 uid/gid 且不查询应用 uid/gid
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(ServiceTest, SUB_Service_MigrateFile_0015, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_MigrateFile_0015";
+    try {
+        service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
+        BPathInfo path("/data/src", "/data/dest");
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_))
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
+        EXPECT_CALL(*mockEnhanceService, VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG))
+            .WillOnce(Return(true));
+        EXPECT_CALL(*mockEnhanceService, GetMigrateUidGidByPath(_, _, _, _))
+            .WillOnce(DoAll(SetArgReferee<1>(1234), SetArgReferee<2>(5678), SetArgReferee<3>(true),
+                Return(ERR_OK)));
+        EXPECT_CALL(*bms, GetUidGidForBundleName(_, _, _, _)).Times(0);
+        EXPECT_CALL(*mockEnhanceService, MoveFiles(_, _))
+            .WillOnce(Invoke([](const std::vector<FileBackupParam> &fileInfos, FileBackupResultMsg &resultMsg) {
+                resultMsg.errorCode = 0;
+                EXPECT_EQ(fileInfos.size(), 1u);
+                if (!fileInfos.empty()) {
+                    EXPECT_STREQ(fileInfos[0].uid, "1234");
+                    EXPECT_STREQ(fileInfos[0].gid, "5678");
+                }
+                return ERR_OK;
+            }));
+        EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Return(nullptr));
+        EXPECT_CALL(*srProxy, IncrementalRestoreOnMigrateResult(0, _)).WillOnce(Return(ERR_OK));
+        ErrCode ret = service->MigrateFile(path, "bundleName", "fileName");
+        EXPECT_EQ(ret, ERR_OK);
+        service->session_ = nullptr;
+    } catch (...) {
+        service->session_ = nullptr;
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by MigrateFile_0015.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_MigrateFile_0015";
+}
 /**
  * @tc.number: SUB_Service_GetApkFileHandle_0000
  * @tc.name: SUB_Service_GetApkFileHandle_0000

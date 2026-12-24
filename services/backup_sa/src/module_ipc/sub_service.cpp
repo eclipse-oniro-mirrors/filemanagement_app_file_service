@@ -2023,19 +2023,21 @@ void Service::SleepForDelayTime(const std::string &bundleName)
 ErrCode Service::GetMigrateUidGid(const std::string &destPath, const std::string &bundleName, int32_t userId,
     uid_t &uid, gid_t &gid)
 {
-    if (destPath.find(BConstants::MIGRATE_ANCO_DATA_PATH) != std::string::npos) {
-        if (!BDir::IsFilePathValid(destPath)) {
-            HILOGE("path is forbidden, path : %{public}s", GetAnonyPath(destPath).c_str());
-            return BError(BError::Codes::SA_INVAL_ARG);
-        }
-        uid = BConstants::SYSTEM_UID_GID;
-        gid = BConstants::SYSTEM_UID_GID;
-    } else {
-        if (!BundleMgrAdapter::GetUidGidForBundleName(bundleName, userId, uid, gid)) {
-            HILOGE("GetMigrateUidGid failed: GetUidGidForBundleName failed, bundleName=%{public}s",
-                bundleName.c_str());
-            return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed").GetCode();
-        }
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (!enhanceService) {
+        HILOGE("enhance service is not loaded");
+        return BError(BError::Codes::SA_INVAL_ARG, "enhance service is not loaded").GetCode();
+    }
+    bool usePathUidGid = false;
+    ErrCode ret = enhanceService->GetMigrateUidGidByPath(destPath, uid, gid, usePathUidGid);
+    if (ret != ERR_OK) {
+        HILOGE("GetMigrateUidGidByPath failed, bundleName=%{public}s, ret=%{public}d", bundleName.c_str(), ret);
+        return ret;
+    }
+    if (!usePathUidGid && !BundleMgrAdapter::GetUidGidForBundleName(bundleName, userId, uid, gid)) {
+        HILOGE("GetMigrateUidGid failed: GetUidGidForBundleName failed, bundleName=%{public}s",
+            bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed").GetCode();
     }
     HILOGI("GetMigrateUidGid success: bundleName=%{public}s, uid=%{public}d, gid=%{public}d,",
         bundleName.c_str(), uid, gid);
@@ -2126,8 +2128,12 @@ ErrCode Service::MigrateFilePrecheck(const std::string &bundleName, const BPathI
         HILOGE("verify caller failed, bundleName:%{public}s", bundleName.c_str());
         return ret;
     }
-    if (!VerifyDataClone()) {
-        HILOGE("VerifyDataClone failed, bundleName:%{public}s", bundleName.c_str());
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (enhanceService == nullptr) {
+        HILOGE("enhance service is not loaded, bundleName:%{public}s", bundleName.c_str());
+    } else if (!enhanceService->VerifyCaller(BConstants::MIGRATE_FILE_VERIFY_TAG)) {
+        HILOGE("VerifyCaller failed, tag:%{public}s, bundleName:%{public}s",
+            BConstants::MIGRATE_FILE_VERIFY_TAG.c_str(), bundleName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
     }
     MigrateFileParam moveParam;
