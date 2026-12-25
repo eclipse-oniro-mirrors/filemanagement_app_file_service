@@ -2030,33 +2030,109 @@ HWTEST_F(ServiceTest, SUB_Service_GetApkFileHandle_0000, testing::ext::TestSize.
         ErrCode ret = service->GetApkFileHandle("/path", "fileName", fd);
         EXPECT_NE(ret, ERR_OK);
 
-        g_verifyDataCloneResult = true;
+        const std::string callerBundleName = "com.example.caller";
         service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
         EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
         EXPECT_CALL(*token, GetTokenType(_))
-            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
         EXPECT_CALL(*token, VerifyAccessToken(_, _))
             .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(callerBundleName);
         EXPECT_CALL(*session, GetServiceReverseProxy()).WillRepeatedly(Return(srProxy));
         EXPECT_CALL(*session, GetSessionUserId()).WillRepeatedly(Return(100));
-        EXPECT_CALL(*bms, GetUidGidForBundleName(BConstants::BUNDLE_DATA_CLONE, _, _, _))
+        EXPECT_CALL(*bms, GetUidGidForBundleName(callerBundleName, _, _, _))
             .WillRepeatedly(DoAll(SetArgReferee<2>(1001), SetArgReferee<3>(1001), Return(true)));
         FileBackupResultMsg resultMsg;
         ResultParam resParam;
         resParam.fd = 5;
         resultMsg.resInfo.push_back(resParam);
+        EXPECT_CALL(*mockEnhanceService,
+            CheckFileMigratePermission(BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG, callerBundleName))
+            .WillOnce(Return(true));
         EXPECT_CALL(*mockEnhanceService, GetApkFileHandle(_, _))
             .WillOnce(DoAll(SetArgReferee<1>(resultMsg), Return(ERR_OK)));
         ret = service->GetApkFileHandle("/path", "fileName", fd);
         EXPECT_EQ(ret, ERR_OK);
         EXPECT_EQ(fd, 5);
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
     } catch (...) {
         service->session_ = nullptr;
-        g_verifyDataCloneResult = false;
         EXPECT_TRUE(false);
         GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetApkFileHandle.";
     }
     GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetApkFileHandle_0000";
+}
+/**
+ * @tc.number: SUB_Service_GetApkFileHandle_0001
+ * @tc.name: SUB_Service_GetApkFileHandle_0001
+ * @tc.desc: 测试 GetApkFileHandle CheckFileMigratePermission拒绝分支
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(ServiceTest, SUB_Service_GetApkFileHandle_0001, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetApkFileHandle_0001";
+    try {
+        int fd = -1;
+        service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_))
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_HAP));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        MockHapCaller(BConstants::BUNDLE_DATA_CLONE);
+        EXPECT_CALL(*mockEnhanceService,
+            CheckFileMigratePermission(BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG,
+                BConstants::BUNDLE_DATA_CLONE))
+            .WillOnce(Return(false));
+        EXPECT_CALL(*mockEnhanceService, GetApkFileHandle(_, _)).Times(0);
+        ErrCode ret = service->GetApkFileHandle("/path", "fileName", fd);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_REFUSED_ACT).GetCode());
+        service->session_ = nullptr;
+    } catch (...) {
+        service->session_ = nullptr;
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetApkFileHandle_0001.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetApkFileHandle_0001";
+}
+/**
+ * @tc.number: SUB_Service_GetApkFileHandle_0002
+ * @tc.name: SUB_Service_GetApkFileHandle_0002
+ * @tc.desc: 测试 enhanceService 不可用时 GetApkFileHandle 返回错误
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: NA
+ */
+HWTEST_F(ServiceTest, SUB_Service_GetApkFileHandle_0002, testing::ext::TestSize.Level1)
+{
+    GTEST_LOG_(INFO) << "ServiceTest-begin SUB_Service_GetApkFileHandle_0002";
+    try {
+        int fd = -1;
+        service->session_ = sptr<SvcSessionManager>(new SvcSessionManager(wptr(service)));
+        EXPECT_CALL(*skeleton, GetCallingTokenID()).WillRepeatedly(Return(0));
+        EXPECT_CALL(*token, GetTokenType(_))
+            .WillRepeatedly(Return(Security::AccessToken::ATokenTypeEnum::TOKEN_NATIVE));
+        EXPECT_CALL(*token, VerifyAccessToken(_, _))
+            .WillRepeatedly(Return(Security::AccessToken::PermissionState::PERMISSION_GRANTED));
+        EXPECT_CALL(*mockEnhanceService,
+            CheckFileMigratePermission(BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG,
+                BConstants::BUNDLE_DATA_CLONE))
+            .Times(0);
+        auto backupService = EnhanceServiceManager::GetInstance().service_;
+        EnhanceServiceManager::GetInstance().service_ = nullptr;
+        ErrCode ret = service->GetApkFileHandle("/path", "fileName", fd);
+        EXPECT_EQ(ret, BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE).GetCode());
+        EnhanceServiceManager::GetInstance().service_ = backupService;
+        service->session_ = nullptr;
+    } catch (...) {
+        EnhanceServiceManager::GetInstance().service_ = mockEnhanceService;
+        service->session_ = nullptr;
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "ServiceTest-an exception occurred by GetApkFileHandle_0002.";
+    }
+    GTEST_LOG_(INFO) << "ServiceTest-end SUB_Service_GetApkFileHandle_0002";
 }

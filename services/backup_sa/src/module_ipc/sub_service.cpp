@@ -2253,8 +2253,15 @@ ErrCode Service::GetApkFileHandle(const std::string &path, const std::string &fi
         HILOGE("verify caller failed, path:%{public}s", GetAnonyPath(path).c_str());
         return ret;
     }
-    if (!VerifyDataClone()) {
-        HILOGE("VerifyDataClone failed, path:%{public}s", GetAnonyPath(path).c_str());
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (enhanceService == nullptr) {
+        HILOGE("enhance service is not loaded, path:%{public}s", GetAnonyPath(path).c_str());
+        return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
+    }
+    std::string callerName = GetCallerName();
+    if (!enhanceService->CheckFileMigratePermission(BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG, callerName)) {
+        HILOGE("CheckFileMigratePermission failed, tag:%{public}s, caller:%{public}s",
+            BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG.c_str(), callerName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
     }
     std::string filePath = path + "/" + fileName;
@@ -2270,10 +2277,10 @@ ErrCode Service::GetApkFileHandle(const std::string &path, const std::string &fi
     int32_t userId = session_->GetSessionUserId();
     uid_t uid = UINT32_MAX;
     gid_t gid = UINT32_MAX;
-    if (!BundleMgrAdapter::GetUidGidForBundleName(BConstants::BUNDLE_DATA_CLONE, userId, uid, gid)) {
-        HILOGE("GetApkFileHandle failed: GetUidGidForBundleName failed for clone bundle, bundleName=%{public}s",
-            BConstants::BUNDLE_DATA_CLONE.c_str());
-        return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed for clone bundle").GetCode();
+    if (!BundleMgrAdapter::GetUidGidForBundleName(callerName, userId, uid, gid)) {
+        HILOGE("GetApkFileHandle failed: GetUidGidForBundleName failed for caller bundle, bundleName=%{public}s",
+            callerName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed for caller bundle").GetCode();
     }
 
     return DoEnhanceOpen(filePath, uid, gid, fd);

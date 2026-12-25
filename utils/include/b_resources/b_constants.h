@@ -399,6 +399,7 @@ static inline std::string BUNDLE_DATA_CLONE = ".dataclone";
 
 // 调用方白名单校验 tag
 static inline std::string MIGRATE_FILE_VERIFY_TAG = "migrateFile";
+static inline std::string GET_APK_FILE_HANDLE_VERIFY_TAG = "getApkFileHandle";
 
 //FdSan
 const uint64_t FDSAN_EXT_TAG = 0xD004303;
