@@ -51,6 +51,7 @@
 #include "b_sa/b_sa_utils.h"
 #include "b_utils/b_time.h"
 #include "b_utils/string_utils.h"
+#include "bstring_raw_data.h"
 #include "filemgmt_libhilog.h"
 #include "hisysevent.h"
 #include "ipc_skeleton.h"
@@ -215,6 +216,11 @@ static std::unordered_set<std::string> DeserializeCompatDirs(const BStringRawDat
 {
     std::string dirsData;
     std::unordered_set<std::string> dirs;
+    if (compatibleDirsRD.size == 0 ||
+        compatibleDirsRD.size > MAX_IPC_STRING_SIZE + sizeof(uint32_t)) {
+        HILOGE("Invalid rawdata size %{public}u", compatibleDirsRD.size);
+        return dirs;
+    }
     if (compatibleDirsRD.Unmarshalling(dirsData) != 0 || dirsData.empty()) {
         return dirs;
     }
