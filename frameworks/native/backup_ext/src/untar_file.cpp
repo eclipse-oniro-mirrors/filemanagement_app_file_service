@@ -27,7 +27,6 @@ using namespace std;
 const int32_t OCTAL = 8;
 constexpr size_t NSEC_DIGITS = 9;
 constexpr int DECIMAL_RADIX = 10;
-constexpr size_t MAX_PAX_BLOCK_SIZE = 64 * 1024 * 1024;
 
 static void ParsePaxTimeValue(const string &value, off_t &sec, long &nsec)
 {
@@ -840,10 +839,6 @@ std::tuple<int, std::string> UntarFile::GetLongName(uint32_t recLen, uint32_t al
     double result = static_cast<double>(allLen) / BLOCK_SIZE;
     auto ret = static_cast<uint32_t>(std::ceil(result));
     auto curSize = ret * BLOCK_SIZE;
-    if (curSize > MAX_PAX_BLOCK_SIZE) {
-        HILOGE("Buffer size exceeds limit, allLen: %{public}u, curSize: %{public}u", allLen, curSize);
-        return {err, ""};
-    }
     char *block = new char[curSize];
     if (memset_s(block, curSize, 0, curSize) != EOK) {
         delete[] block;
