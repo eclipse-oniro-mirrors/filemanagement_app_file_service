@@ -1005,7 +1005,7 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         }
         HILOGI("GetBackupInfo callBackup start. errCode = %{public}d, result = %{public}s", errCode, result.c_str());
         if (errCode == ERR_OK) {
-            std::lock_guard<std::mutex> lock(extensionPtr->backupInfoMutex_);
+            std::lock_guard<std::mutex> lock(ptr->backupInfoMutex_);
             extensionPtr->backupInfo_ = result;
         }
     };
@@ -1032,6 +1032,7 @@ ErrCode BackupExtExtension::UpdateFdSendRate(const std::string &bundleName, int3
         // 与 WaitToSendFd 使用同一把锁读写 sendRate_，并在锁内通知，避免数据竞争与丢失唤醒
         std::lock_guard<std::mutex> lock(startSendMutex_);
         HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
+        bundleName_ = bundleName;
         sendRate_ = sendRate;
         if (sendRate > 0) {
             appStatistic_->UpdateSendRateZeroSpend();
@@ -1988,6 +1989,8 @@ void BackupExtExtension::DoBackupTask()
     if (indexRet != ERR_OK) {
         HILOGE("report app file ready fail, err=%{public}d", indexRet);
         ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
+        fdLock.unlock();
+        pendingAppendCount_.fetch_sub(tmpFiles.size());
     }
 
     DoBackupEnd();
@@ -2083,7 +2086,6 @@ ErrCode BackupExtExtension::HandleOnRelease(int32_t scenario)
         execOnReleaseCon_.wait_for(lock, std::chrono::milliseconds(BConstants::APP_ON_RELEASE_MAX_TIMEOUT),
             [this] { return stopWaitOnRelease_.load(); });
         stopWaitOnRelease_.store(true);
-        isOnReleased_.store(true);
         return ERR_OK;
     } catch (...) {
         HILOGE("Failed to HandleOnRelease");
@@ -2162,7 +2164,6 @@ void BackupExtExtension::HandleExtOnRelease(bool isAppResultReport, ErrCode errC
             extPtr->execOnReleaseCon_.wait_for(lock, std::chrono::milliseconds(BConstants::APP_ON_RELEASE_MAX_TIMEOUT),
                 [extPtr] { return extPtr->stopWaitOnRelease_.load(); });
             extPtr->stopWaitOnRelease_.store(true);
-            extPtr->isOnReleased_.store(true);
         }
         extPtr->HandleExtDisconnect(isAppResultReport, errCode);
     };
@@ -2424,13 +2425,15 @@ void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_p
                                                  bool isSupportWithoutTar)
 {
     std::unique_lock<std::mutex> lock(appendManageJsonLock_);
-    pendingAppendCount_.fetch_add(tmpFiles.size());
+    std::unique_lock<std::mutex> fdLock(manageJsonFdLock_);
     {
         // 与 Init/CloseManageJsonFd 串行，避免会话切换时写入已关闭或复用的 fd
         std::lock_guard<std::mutex> fdLock(manageJsonFdLock_);
         if (manageJsonFd_.Get() < 0) {
             HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
             appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
+            fdLock.unlock();
+            pendingAppendCount_.fetch_sub(tmpFiles.size());
             initManageJsonCon_.notify_all();
             return;
         }
@@ -2438,6 +2441,8 @@ void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_p
             AppendFileToManageJson(item, isSupportWithoutTar);
         }
     }
+    fdLock.unlock();
+    pendingAppendCount_.fetch_sub(tmpFiles.size());
     initManageJsonCon_.notify_all();
 }
 
@@ -2481,7 +2486,7 @@ void BackupExtExtension::WaitforFdAppendComplete(std::vector<std::shared_ptr<IFi
                 HILOGE("WaitforFdAppendComplete: Ext extension handle have been released");
                 return true;
             }
-            if (ptr->pendingAppendCount_.load() == files.size()) {
+            if (ptr->pendingAppendCount_.load() == 0) {
                 return true;
             }
             return false;

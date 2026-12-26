@@ -40,6 +40,7 @@ void GeneralCallbacks::RemoveCallbackRef()
 void BackupRestoreCallback::CleanRef()
 {
     HILOGI("BackupRestoreCallback CleanRef");
+    std::lock_guard<std::recursive_mutex> lock(*lifecycleMutex_);
     if (!ctx_) {
         HILOGE("BackupRestoreCallback ctx is nullptr");
         return;
@@ -53,7 +54,8 @@ void BackupRestoreCallback::CleanRef()
 
 BackupRestoreCallback::BackupRestoreCallback(napi_env env, LibN::NVal thisPtr, LibN::NVal cb) : env_(env)
 {
-    ctx_ = new LibN::NAsyncContextCallback(thisPtr, cb);
+    lifecycleMutex_ = std::make_shared<std::recursive_mutex>();
+    ctx_ = std::make_shared<LibN::NAsyncContextCallback>(thisPtr, cb);
 }
 
 BackupRestoreCallback::~BackupRestoreCallback()
@@ -64,39 +66,51 @@ BackupRestoreCallback::~BackupRestoreCallback()
         return;
     }
 
-    unique_ptr<LibN::NAsyncContextCallback> ptr(ctx_);
+    struct DestructArgs {
+        std::shared_ptr<std::recursive_mutex> lifecycleMutex;
+        std::shared_ptr<LibN::NAsyncContextCallback> ctx;
+    };
+    auto args = new DestructArgs();
+    args->lifecycleMutex = lifecycleMutex_;
+    args->ctx = ctx_;
     auto task = [](void* ptr) ->void {
-        auto ctx = reinterpret_cast<LibN::NAsyncContextCallback *>(ptr);
-        if (ctx == nullptr) {
+        unique_ptr<DestructArgs> args(reinterpret_cast<DestructArgs *>(ptr));
+        if (args == nullptr || args->ctx == nullptr) {
             HILOGE("failed to get ctx.");
             return;
         }
-        HILOGI("BackupRestoreCallback destruct delete ctx");
-        if (bool(ctx->cb_)) {
-            ctx->cb_.CleanJsEnv();
+        HILOGI("BackupRestoreCallback destruct clean ctx");
+        std::lock_guard<std::recursive_mutex> lock(*args->lifecycleMutex);
+        if (bool(args->ctx->cb_)) {
+            args->ctx->cb_.CleanJsEnv();
         }
-        delete ctx;
     };
     uint64_t handleId = 0;
-    auto ret = napi_send_cancelable_event(env_, task, ptr.get(), napi_eprio_high, &handleId, "destructor");
+    auto ret = napi_send_cancelable_event(env_, task, args, napi_eprio_high, &handleId, "destructor");
     if (ret != napi_status::napi_ok) {
         HILOGE("failed to napi_send_cancelable_event, ret:%{public}d, name:%{public}s.", ret, "destructor");
-        if (bool(ctx_->cb_)) {
+        delete args;
+        std::lock_guard<std::recursive_mutex> lock(*lifecycleMutex_);
+        if (ctx_ && bool(ctx_->cb_)) {
             ctx_->cb_.CleanJsEnv();
         }
         return;
     }
-    ptr.release();
-    ctx_ = nullptr;
+    {
+        std::lock_guard<std::recursive_mutex> lock(*lifecycleMutex_);
+        ctx_ = nullptr;
+    }
     HILOGI("BackupRestoreCallback destruct end");
 }
 
 BackupRestoreCallback::operator bool() const
 {
-    return bool(ctx_->cb_);
+    std::lock_guard<std::recursive_mutex> lock(*lifecycleMutex_);
+    return ctx_ != nullptr && bool(ctx_->cb_);
 }
 
-static void DoCallJsMethod(napi_env env, void *data, InputArgsParser argParser)
+static void DoCallJsMethod(napi_env env, std::recursive_mutex &lifecycleMutex,
+    std::shared_ptr<LibN::NAsyncContextCallback> ctx, InputArgsParser argParser)
 {
     HILOGI("Start execute DoCallJsMethod");
     napi_handle_scope scope = nullptr;
@@ -105,7 +119,6 @@ static void DoCallJsMethod(napi_env env, void *data, InputArgsParser argParser)
         HILOGE("scope is nullptr");
         return;
     }
-    auto ctx = static_cast<LibN::NAsyncContextCallback *>(data);
     if (ctx == nullptr) {
         HILOGE("This pointer address is empty");
         napi_close_handle_scope(env, scope);
@@ -121,12 +134,16 @@ static void DoCallJsMethod(napi_env env, void *data, InputArgsParser argParser)
     }
     napi_value global = nullptr;
     napi_get_global(env, &global);
-    if (!bool(ctx->cb_)) {
-        HILOGE("Failed to get ref.");
-        napi_close_handle_scope(env, scope);
-        return;
+    napi_value callback = nullptr;
+    {
+        std::lock_guard<std::recursive_mutex> lock(lifecycleMutex);
+        if (!bool(ctx->cb_)) {
+            HILOGE("Failed to get ref.");
+            napi_close_handle_scope(env, scope);
+            return;
+        }
+        callback = ctx->cb_.Deref(env).val_;
     }
-    napi_value callback = ctx->cb_.Deref(env).val_;
     napi_value result = nullptr;
     napi_status status = napi_call_function(env, global, callback, argv.size(), argv.data(), &result);
     if (status != napi_ok) {
@@ -144,7 +161,12 @@ void BackupRestoreCallback::CallJsMethod(InputArgsParser argParser)
         HILOGE("failed to new workArgs or uv_work_t.");
         return;
     }
-    workArgs->ptr = this;
+    workArgs->env = env_;
+    workArgs->lifecycleMutex = lifecycleMutex_;
+    {
+        std::lock_guard<std::recursive_mutex> lock(*lifecycleMutex_);
+        workArgs->ctx = ctx_;
+    }
     workArgs->argParser = argParser;
     HILOGI("Will execute current js method");
     auto task = [](void* ptr) ->void {
@@ -154,7 +176,11 @@ void BackupRestoreCallback::CallJsMethod(InputArgsParser argParser)
                 HILOGE("failed to get workArgs.");
                 break;
             }
-            DoCallJsMethod(workArgs->ptr->env_, workArgs->ptr->ctx_, workArgs->argParser);
+            if (workArgs->ctx == nullptr || workArgs->lifecycleMutex == nullptr) {
+                HILOGE("failed to get ctx.");
+                break;
+            }
+            DoCallJsMethod(workArgs->env, *workArgs->lifecycleMutex, workArgs->ctx, workArgs->argParser);
         } while (false);
         HILOGI("will notify current thread info");
         std::unique_lock<std::mutex> lock(workArgs->callbackMutex);

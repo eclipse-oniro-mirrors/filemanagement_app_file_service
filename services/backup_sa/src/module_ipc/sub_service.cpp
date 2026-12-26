@@ -1252,16 +1252,14 @@ void Service::CyclicSendScannedInfo(bool isPreciseScan, vector<BIncrementalData>
     CounterHelper counterHelper)
 {
     auto counterHelperPtr = std::make_shared<CounterHelper>(std::move(counterHelper));
-    auto task = [isPreciseScan {isPreciseScan}, bundleNameList {move(bundleNameList)},
-        obj {wptr<Service>(this)}, session {session_},
-        counterHelperPtr {counterHelperPtr}]() {
+    auto task = [isPreciseScan {isPreciseScan}, bundleNameList {move(bundleNameList)}, obj {wptr<Service>(this)},
+        session {session_}, counterHelperPtr {counterHelperPtr}]() {
         auto ptr = obj.promote();
         if (ptr == nullptr) {
             HILOGE("ptr is nullptr");
             return;
         }
-        size_t listSize = bundleNameList.size();
-        HILOGI("need scanf num = %{public}zu", listSize);
+        HILOGI("need scanf num = %{public}zu", bundleNameList.size());
         string scanning;
         size_t allScannedSize = 0;
         ptr->GetDataSizeStepByStep(isPreciseScan, bundleNameList, scanning);

@@ -16,6 +16,7 @@
 #define INTERFACES_KITS_JS_SRC_MOD_BACKUP_PROPERTIES_GENERAL_CALLBACKS_H
 
 #include <memory>
+#include <mutex>
 #include <node_api.h>
 #include <string>
 
@@ -33,14 +34,17 @@ public:
     void CleanRef();
 private:
     napi_env env_;
-    LibN::NAsyncContextCallback *ctx_ = nullptr;
+    std::shared_ptr<std::recursive_mutex> lifecycleMutex_;
+    std::shared_ptr<LibN::NAsyncContextCallback> ctx_;
 };
 
 struct WorkArgs {
     std::mutex callbackMutex;
     std::condition_variable callbackCondition;
     std::atomic<bool> isReady {false};
-    BackupRestoreCallback *ptr = nullptr;
+    napi_env env = nullptr;
+    std::shared_ptr<std::recursive_mutex> lifecycleMutex;
+    std::shared_ptr<LibN::NAsyncContextCallback> ctx;
     InputArgsParser argParser;
 };
 

@@ -29,6 +29,7 @@ private:
     static bool GetSandboxPathMap();
     static bool GetBackupSandboxPathMap();
     static void* libMediaHandle_;
+    static std::once_flag libMediaOnce_;
 public:
     static std::string Encode(const std::string &uri);
     static std::string Decode(const std::string &uri);

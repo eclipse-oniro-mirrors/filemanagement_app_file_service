@@ -74,6 +74,7 @@ struct MediaUriInfo {
 std::mutex SandboxHelper::mapMutex_;
 std::mutex SandboxHelper::libMediaMutex_;
 void* SandboxHelper::libMediaHandle_;
+std::once_flag SandboxHelper::libMediaOnce_;
 
 string SandboxHelper::Encode(const string &uri)
 {
@@ -437,10 +438,7 @@ int32_t SandboxHelper::GetPhysicalDir(const std::string &fileUri, const std::str
 
     string lowerPathTail = "";
     string lowerPathHead = "";
-    {
-        lock_guard<mutex> lock(mapMutex_);
-        DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
-    }
+    DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
 
     if (lowerPathHead == "") {
         LOGE("lowerPathHead is invalid");
@@ -488,10 +486,7 @@ int32_t SandboxHelper::GetPhysicalPath(const std::string &fileUri, const std::st
 
     string lowerPathTail = "";
     string lowerPathHead = "";
-    {
-        lock_guard<mutex> lock(mapMutex_);
-        DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
-    }
+    DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
 
     if (lowerPathHead == "") {
         LOGE("lowerPathHead is invalid");
@@ -539,10 +534,7 @@ int32_t SandboxHelper::GetBackupPhysicalPath(const std::string &fileUri, const s
 
     string lowerPathTail = "";
     string lowerPathHead = "";
-    {
-        lock_guard<mutex> lock(mapMutex_);
-        DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
-    }
+    DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_backupSandboxPathMap);
 
     if (lowerPathHead == "") {
         LOGE("lowerPathHead is invalid");
