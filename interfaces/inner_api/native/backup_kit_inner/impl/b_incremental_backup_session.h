@@ -139,6 +139,7 @@ public:
 
 private:
     sptr<SvcDeathRecipient> deathRecipient_;
+    wptr<IRemoteObject> deathRemote_;
 };
 } // namespace OHOS::FileManagement::Backup
 

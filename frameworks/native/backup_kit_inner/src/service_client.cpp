@@ -29,14 +29,13 @@
 namespace OHOS::FileManagement::Backup {
 using namespace std;
 
+ServiceClient::ServiceClient() = default;
+
+ServiceClient::~ServiceClient() = default;
+
 bool ServiceClient::CheckServiceProxy()
 {
-    serviceProxy_ = ServiceClient::GetInstance();
-    bool isNull = false;
-    if (serviceProxy_ != nullptr) {
-        isNull = true;
-    }
-    return isNull;
+    return GetServiceProxyPointer() != nullptr;
 }
 
 sptr<IService> ServiceClient::GetServiceProxyPointer()
@@ -46,50 +45,137 @@ sptr<IService> ServiceClient::GetServiceProxyPointer()
     return serviceProxy_;
 }
 
-sptr<IService> ServiceClient::GetInstance()
+sptr<IRemoteObject> ServiceClient::LoadBackupSa()
 {
-    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
-    unique_lock<mutex> getInstanceLock(getInstanceMutex_);
-    unique_lock<mutex> lock(proxyMutex_);
-    if (serviceProxy_ != nullptr) {
-        return serviceProxy_;
-    }
     auto samgr = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
     if (!samgr) {
         HILOGE("Get an empty samgr");
         return nullptr;
     }
     sptr<ServiceProxyLoadCallback> loadCallback = sptr(new ServiceProxyLoadCallback());
-    if (loadCallback == nullptr) {
-        HILOGE("loadCallback is nullptr.");
-        return nullptr;
-    }
     int32_t ret = samgr->LoadSystemAbility(FILEMANAGEMENT_BACKUP_SERVICE_SA_ID, loadCallback);
     if (ret != ERR_OK) {
         HILOGE("Failed to Load systemAbility, systemAbilityId:%{private}d, ret code:%{public}d",
                FILEMANAGEMENT_BACKUP_SERVICE_SA_ID, ret);
         return nullptr;
     }
-    auto waitStatus =
-        loadCallback->proxyConVar_.wait_for(lock, std::chrono::milliseconds(BConstants::BACKUP_LOADSA_TIMEOUT_MS),
-                                            [loadCallback]() { return loadCallback->isLoadSuccess_.load(); });
-    if (!waitStatus) {
+    sptr<IRemoteObject> remoteObject;
+    if (!loadCallback->WaitLoadResult(BConstants::BACKUP_LOADSA_TIMEOUT_MS, remoteObject)) {
         HILOGE("Load backup sa timeout");
         AppRadar::Info info("", "", "\"reason\":\"Load backup sa timeout\"");
         AppRadar::GetInstance().RecordBackupFuncRes(info, "ServiceClient::GetInstance",
             AppRadar::GetInstance().GetUserId(), BizStageBackup::BIZ_STAGE_BOOT_BACKUP_SA_FAIL,
-            BError(BError::Codes::SA_INVAL_ARG).GetCode());
+            BError(BError::Codes::SA_BROKEN_IPC).GetCode());
         return nullptr;
     }
-    return serviceProxy_;
+    if (remoteObject == nullptr) {
+        HILOGE("Load backup sa failed");
+        return nullptr;
+    }
+    return remoteObject;
+}
+
+sptr<IService> ServiceClient::GetInstance()
+{
+    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
+    unique_lock<mutex> getInstanceLock(getInstanceMutex_);
+    {
+        unique_lock<mutex> lock(proxyMutex_);
+        if (serviceProxy_ != nullptr) {
+            return serviceProxy_;
+        }
+    }
+    sptr<IRemoteObject> remoteObject = LoadBackupSa();
+    if (remoteObject == nullptr) {
+        return nullptr;
+    }
+    sptr<IService> proxy = iface_cast<IService>(remoteObject);
+    if (proxy == nullptr || proxy->AsObject() == nullptr) {
+        HILOGE("Failed to get service proxy or remote object");
+        return nullptr;
+    }
+    sptr<SvcDeathRecipient> recipient = CreateDeathRecipient();
+    if (recipient == nullptr || !remoteObject->AddDeathRecipient(recipient)) {
+        HILOGE("AddDeathRecipient failed");
+        return nullptr;
+    }
+    {
+        unique_lock<mutex> lock(proxyMutex_);
+        serviceProxy_ = proxy;
+        deathRecipient_ = recipient;
+    }
+    return proxy;
 }
 
 void ServiceClient::InvaildInstance()
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     HILOGI("Invalid Instance");
+    sptr<IService> oldProxy;
+    sptr<SvcDeathRecipient> oldRecipient;
+    {
+        unique_lock<mutex> lock(proxyMutex_);
+        oldProxy = serviceProxy_;
+        oldRecipient = deathRecipient_;
+        serviceProxy_ = nullptr;
+        deathRecipient_ = nullptr;
+    }
+    ServiceClient::RemoveDeathRecipient(oldProxy, oldRecipient);
+}
+
+void ServiceClient::InvalidInstanceForRemote(const wptr<IRemoteObject> &remoteObj)
+{
+    auto remote = remoteObj.promote();
+    if (remote == nullptr) {
+        return;
+    }
     unique_lock<mutex> lock(proxyMutex_);
+    if (serviceProxy_ == nullptr || serviceProxy_->AsObject() != remote) {
+        return;
+    }
+    HILOGI("Backup service died, invalidate service proxy");
     serviceProxy_ = nullptr;
+    deathRecipient_ = nullptr;
+}
+
+sptr<SvcDeathRecipient> ServiceClient::CreateDeathRecipient()
+{
+    auto callback = [](const wptr<IRemoteObject> &remoteObj) {
+        ServiceClient::InvalidInstanceForRemote(remoteObj);
+    };
+    return sptr(new SvcDeathRecipient(callback));
+}
+
+void ServiceClient::RemoveDeathRecipient(const sptr<IService> &proxy, const sptr<SvcDeathRecipient> &recipient)
+{
+    if (proxy == nullptr || recipient == nullptr) {
+        return;
+    }
+    auto remoteObj = proxy->AsObject();
+    if (remoteObj != nullptr) {
+        remoteObj->RemoveDeathRecipient(recipient);
+    }
+}
+
+void ServiceClient::ServiceProxyLoadCallback::FinishLoad(const sptr<IRemoteObject> &remoteObject)
+{
+    unique_lock<mutex> lock(callbackMutex_);
+    remoteObject_ = remoteObject;
+    finished_ = true;
+    callbackCv_.notify_one();
+}
+
+bool ServiceClient::ServiceProxyLoadCallback::WaitLoadResult(int32_t timeoutMs,
+                                                              sptr<IRemoteObject> &remoteObject)
+{
+    unique_lock<mutex> lock(callbackMutex_);
+    bool waitStatus = callbackCv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
+                                           [this]() { return finished_; });
+    if (!waitStatus) {
+        return false;
+    }
+    remoteObject = remoteObject_;
+    return true;
 }
 
 void ServiceClient::ServiceProxyLoadCallback::OnLoadSystemAbilitySuccess(int32_t systemAbilityId,
@@ -99,44 +185,20 @@ void ServiceClient::ServiceProxyLoadCallback::OnLoadSystemAbilitySuccess(int32_t
     HILOGI("Load backup sa success, systemAbilityId: %{public}d, remoteObject result:%{public}s", systemAbilityId,
            (remoteObject != nullptr) ? "true" : "false");
     if (systemAbilityId != FILEMANAGEMENT_BACKUP_SERVICE_SA_ID || remoteObject == nullptr) {
-        isLoadSuccess_.store(false);
-        proxyConVar_.notify_one();
+        FinishLoad(nullptr);
         return;
     }
-    unique_lock<mutex> lock(proxyMutex_);
-    serviceProxy_ = iface_cast<IService>(remoteObject);
-    if (serviceProxy_ == nullptr) {
-        HILOGE("serviceProxy_ is nullptr");
-        return;
-    }
-    auto remoteObj = serviceProxy_->AsObject();
-    if (!remoteObj) {
-        HILOGE("Failed to get remote object");
-        serviceProxy_ = nullptr;
-        isLoadSuccess_.store(false);
-        proxyConVar_.notify_one();
-        return;
-    }
-    auto callback = [](const wptr<IRemoteObject> &obj) {
-        ServiceClient::InvaildInstance();
-    };
-    sptr<SvcDeathRecipient> deathRecipient = sptr(new SvcDeathRecipient(callback));
-    remoteObj->AddDeathRecipient(deathRecipient);
-    isLoadSuccess_.store(true);
-    proxyConVar_.notify_one();
+    FinishLoad(remoteObject);
 }
 
 void ServiceClient::ServiceProxyLoadCallback::OnLoadSystemAbilityFail(int32_t systemAbilityId)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     HILOGE("Load backup sa failed, systemAbilityId:%{private}d", systemAbilityId);
-    unique_lock<mutex> lock(proxyMutex_);
-    serviceProxy_ = nullptr;
-    isLoadSuccess_.store(false);
     AppRadar::Info info("", "", "\"reason\":\"Load backup sa fail\"");
     AppRadar::GetInstance().RecordBackupFuncRes(info, "ServiceProxyLoadCallback::OnLoadSystemAbilityFail",
         AppRadar::GetInstance().GetUserId(), BizStageBackup::BIZ_STAGE_BOOT_BACKUP_SA_FAIL,
-        static_cast<int32_t>(BError::Codes::SA_INVAL_ARG));
-    proxyConVar_.notify_one();
+        BError(BError::Codes::SA_BROKEN_IPC).GetCode());
+    FinishLoad(nullptr);
 }
 } // namespace OHOS::FileManagement::Backup

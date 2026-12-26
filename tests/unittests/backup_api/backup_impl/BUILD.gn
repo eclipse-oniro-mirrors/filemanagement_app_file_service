@@ -205,6 +205,50 @@ ohos_unittest("bstring_raw_data_test") {
   use_exceptions = true
 }
 
+ohos_unittest("service_client_test") {
+  branch_protector_ret = "pac_ret"
+  sanitize = {
+    integer_overflow = true
+    cfi = true
+    cfi_cross_dso = true
+    debug = false
+  }
+
+  module_out_path = path_module_out_tests
+
+  cflags = [
+    "-Dprivate = public",
+    "-Dprotected = public",
+  ]
+
+  sources = [ "service_client_test.cpp" ]
+
+  include_dirs = [
+    "${path_backup}/frameworks/native/backup_kit_inner/include",
+    "${path_backup}/interfaces/inner_api/native/backup_kit_inner/impl",
+    "${path_backup}/utils/include",
+  ]
+
+  deps = [
+    "${path_backup}/interfaces/inner_api/native/backup_kit_inner:backup_kit_inner",
+    "${path_backup}/tests/utils:backup_test_utils",
+    "${path_backup}/utils:backup_utils",
+  ]
+
+  external_deps = [
+    "c_utils:utils",
+    "googletest:gmock_main",
+    "googletest:gtest_main",
+    "hilog:libhilog",
+    "hitrace:hitrace_meter",
+    "ipc:ipc_core",
+    "safwk:system_ability_fwk",
+    "samgr:samgr_proxy",
+  ]
+
+  use_exceptions = true
+}
+
 group("backup_impl_test") {
   testonly = true
 
@@ -214,5 +258,6 @@ group("backup_impl_test") {
     ":b_file_info_sub_test",
     ":backup_sa_impl_test",
     ":bstring_raw_data_test",
+    ":service_client_test",
   ]
 }

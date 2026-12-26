@@ -38,11 +38,10 @@ static napi_value AsyncCallback(napi_env env, const NFuncArg& funcArg)
     auto fd = make_shared<UniqueFd>();
     auto cbExec = [fd]() -> NError {
         HILOGI("called LocalCapabilities::AsyncCallback cbExec");
-        ServiceClient::InvaildInstance();
         auto proxy = ServiceClient::GetInstance();
         if (!proxy) {
             HILOGI("called LocalCapabilities::AsyncCallback cbExec, failed to get proxy");
-            return NError(errno);
+            return NError(BError(BError::Codes::SDK_BROKEN_IPC).GetCode());
         }
         int fdNum = INVALID_FD;
         proxy->GetLocalCapabilities(fdNum);
@@ -87,11 +86,10 @@ static napi_value AsyncDataList(napi_env env, const NFuncArg& funcArg)
     auto fd = make_shared<UniqueFd>();
     auto cbExec = [fd, bundles {move(bundles)}]() -> NError {
         HILOGI("called LocalCapabilities::AsyncDataList cbExec");
-        ServiceClient::InvaildInstance();
         auto proxy = ServiceClient::GetInstance();
         if (!proxy) {
             HILOGI("called LocalCapabilities::AsyncDataList cbExec, failed to get proxy");
-            return NError(errno);
+            return NError(BError(BError::Codes::SDK_BROKEN_IPC).GetCode());
         }
         int fdValue = INVALID_FD;
         proxy->GetLocalCapabilitiesIncremental(bundles, fdValue);
@@ -172,10 +170,10 @@ napi_value PropNOperation::DoGetBackupInfo(napi_env env, napi_callback_info info
         return nullptr;
     }
 
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called DoGetBackupInfo,failed to get proxy");
+        NError(BError(BError::Codes::SDK_BROKEN_IPC).GetCode()).ThrowErr(env);
         return nullptr;
     }
     std::string bundleName = bundle.get();
@@ -198,7 +196,6 @@ napi_value PropNOperation::DoGetBackupInfo(napi_env env, napi_callback_info info
 bool PropNOperation::UpdateSendRate(std::string &bundleName, int32_t sendRate)
 {
     bool result = false;
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called UpdateSendRate,failed to get proxy");
@@ -215,7 +212,6 @@ bool PropNOperation::UpdateSendRate(std::string &bundleName, int32_t sendRate)
 bool PropNOperation::UpdateTimer(std::string &bundleName, uint32_t timeout)
 {
     bool result = false;
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called DoUpdateTimer,failed to get proxy");
@@ -340,7 +336,6 @@ napi_value PropNOperation::DoGetBackupVersion(napi_env env, napi_callback_info i
         NError(E_PERMISSION_SYS).ThrowErr(env);
         return nullptr;
     }
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called DoGetBackupVersion, failed to get proxy");
@@ -388,11 +383,10 @@ napi_value PropNOperation::FileSystemServiceRequest(napi_env env, napi_callback_
     auto GCErrCode = std::make_shared<ErrCode>();
 
     auto cbExec = [GCType {triggerType}, GCSize {writeSize}, GCWaitTime {waitTime}, GCErrCode]() -> NError {
-        ServiceClient::InvaildInstance();
         auto proxy = ServiceClient::GetInstance();
         if (!proxy) {
             HILOGE("Called fileSystemServiceRequest cbExec, failed to get proxy");
-            return NError(errno);
+            return NError(BError(BError::Codes::SDK_BROKEN_IPC).GetCode());
         }
         *GCErrCode = proxy->StartCleanData(GCType, GCSize, GCWaitTime);
         return NError(ERRNO_NOERR);

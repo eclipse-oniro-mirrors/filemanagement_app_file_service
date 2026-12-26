@@ -24,6 +24,7 @@
 #include "b_file_info.h"
 #include "backup_incremental_data.h"
 #include "iservice.h"
+#include "svc_death_recipient.h"
 #include "system_ability_load_callback_stub.h"
 
 namespace OHOS::FileManagement::Backup {
@@ -42,16 +43,29 @@ public:
     public:
         void OnLoadSystemAbilitySuccess(int32_t systemAbilityId, const sptr<IRemoteObject> &remoteObject) override;
         void OnLoadSystemAbilityFail(int32_t systemAbilityId) override;
+        bool WaitLoadResult(int32_t timeoutMs, sptr<IRemoteObject> &remoteObject);
 
-    public:
-        std::condition_variable proxyConVar_;
-        std::atomic<bool> isLoadSuccess_ = {false};
+    private:
+        void FinishLoad(const sptr<IRemoteObject> &remoteObject);
+
+    private:
+        std::mutex callbackMutex_;
+        std::condition_variable callbackCv_;
+        bool finished_ = false;
+        sptr<IRemoteObject> remoteObject_ = nullptr;
     };
+
+private:
+    static sptr<IRemoteObject> LoadBackupSa();
+    static void InvalidInstanceForRemote(const wptr<IRemoteObject> &remoteObj);
+    static sptr<SvcDeathRecipient> CreateDeathRecipient();
+    static void RemoveDeathRecipient(const sptr<IService> &proxy, const sptr<SvcDeathRecipient> &recipient);
 
 private:
     static inline std::mutex proxyMutex_;
     static inline std::mutex getInstanceMutex_;
     static inline sptr<IService> serviceProxy_ = nullptr;
+    static inline sptr<SvcDeathRecipient> deathRecipient_ = nullptr;
 };
 } // namespace OHOS::FileManagement::Backup
 
