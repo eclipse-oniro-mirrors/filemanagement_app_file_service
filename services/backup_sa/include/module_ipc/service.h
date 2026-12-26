@@ -977,6 +977,7 @@ private:
     std::shared_ptr<RadarTotalStatistic> totalStatistic_ = nullptr;
     std::shared_mutex statMapMutex_;
     std::map<std::string, std::shared_ptr<RadarAppStatistic>> saStatisticMap_;
+    std::shared_mutex bundleBroadCastLock_;
     std::map<std::string, BundleBroadCastInfo> bundleBroadCastInfoMap_;
     std::shared_mutex extOnReleaseLock_;
 #ifdef POWER_MANAGER_ENABLED

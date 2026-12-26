@@ -437,7 +437,10 @@ int32_t SandboxHelper::GetPhysicalDir(const std::string &fileUri, const std::str
 
     string lowerPathTail = "";
     string lowerPathHead = "";
-    DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
+    {
+        lock_guard<mutex> lock(mapMutex_);
+        DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
+    }
 
     if (lowerPathHead == "") {
         LOGE("lowerPathHead is invalid");
@@ -485,7 +488,10 @@ int32_t SandboxHelper::GetPhysicalPath(const std::string &fileUri, const std::st
 
     string lowerPathTail = "";
     string lowerPathHead = "";
-    DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
+    {
+        lock_guard<mutex> lock(mapMutex_);
+        DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
+    }
 
     if (lowerPathHead == "") {
         LOGE("lowerPathHead is invalid");
@@ -533,7 +539,10 @@ int32_t SandboxHelper::GetBackupPhysicalPath(const std::string &fileUri, const s
 
     string lowerPathTail = "";
     string lowerPathHead = "";
-    DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_backupSandboxPathMap);
+    {
+        lock_guard<mutex> lock(mapMutex_);
+        DoGetPhysicalPath(lowerPathTail, lowerPathHead, sandboxPath, g_sandboxPathMap);
+    }
 
     if (lowerPathHead == "") {
         LOGE("lowerPathHead is invalid");

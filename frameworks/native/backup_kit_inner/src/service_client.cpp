@@ -31,12 +31,10 @@ using namespace std;
 
 bool ServiceClient::CheckServiceProxy()
 {
-    serviceProxy_ = ServiceClient::GetInstance();
-    bool isNull = false;
-    if (serviceProxy_ != nullptr) {
-        isNull = true;
-    }
-    return isNull;
+    sptr<IService> proxy = ServiceClient::GetInstance();
+    unique_lock<mutex> lock(proxyMutex_);
+    serviceProxy_ = proxy;
+    return serviceProxy_ != nullptr;
 }
 
 sptr<IService> ServiceClient::GetServiceProxyPointer()

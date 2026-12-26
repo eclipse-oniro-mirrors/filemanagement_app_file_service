@@ -1005,6 +1005,7 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         }
         HILOGI("GetBackupInfo callBackup start. errCode = %{public}d, result = %{public}s", errCode, result.c_str());
         if (errCode == ERR_OK) {
+            std::lock_guard<std::mutex> lock(extensionPtr->backupInfoMutex_);
             extensionPtr->backupInfo_ = result;
         }
     };
@@ -1013,9 +1014,12 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         HILOGE("Failed to get backupInfo. err = %{public}d", ret);
         return BError(BError::Codes::EXT_INVAL_ARG, "extension getBackupInfo exception").GetCode();
     }
-    HILOGD("backupInfo = %s", backupInfo_.c_str());
-    result = backupInfo_;
-    backupInfo_.clear();
+    {
+        std::lock_guard<std::mutex> lock(backupInfoMutex_);
+        HILOGD("backupInfo = %s", backupInfo_.c_str());
+        result = backupInfo_;
+        backupInfo_.clear();
+    }
 
     return ERR_OK;
 }
@@ -1028,7 +1032,6 @@ ErrCode BackupExtExtension::UpdateFdSendRate(const std::string &bundleName, int3
         // 与 WaitToSendFd 使用同一把锁读写 sendRate_，并在锁内通知，避免数据竞争与丢失唤醒
         std::lock_guard<std::mutex> lock(startSendMutex_);
         HILOGI("Update SendRate, bundleName:%{public}s, sendRate:%{public}d", bundleName.c_str(), sendRate);
-        bundleName_ = bundleName;
         sendRate_ = sendRate;
         if (sendRate > 0) {
             appStatistic_->UpdateSendRateZeroSpend();

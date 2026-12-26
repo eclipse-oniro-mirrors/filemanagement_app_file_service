@@ -816,18 +816,28 @@ void Service::GetOldDeviceBackupVersion()
 
 void Service::AppStatReportErr(const string &bundleName, const string &func, RadarError error)
 {
-    if (totalStatistic_ == nullptr) {
+    std::shared_ptr<RadarTotalStatistic> totalStat = nullptr;
+    {
+        std::shared_lock<std::shared_mutex> statLock(totalStatMutex_);
+        totalStat = totalStatistic_;
+    }
+    if (totalStat == nullptr) {
         HILOGE("totalStat is null. appStatReport func:%{public}s, err: %{public}s", func.c_str(),
             error.errMsg_.c_str());
         return;
     }
-    RadarAppStatistic appStatistic(bundleName, totalStatistic_->GetUniqId(), totalStatistic_->GetBizScene());
+    RadarAppStatistic appStatistic(bundleName, totalStat->GetUniqId(), totalStat->GetBizScene());
     appStatistic.ReportError(func, error);
 }
 
 void Service::SaStatReport(const string &bundleName, const string &func, RadarError err)
 {
-    if (totalStatistic_ == nullptr) {
+    std::shared_ptr<RadarTotalStatistic> totalStat = nullptr;
+    {
+        std::shared_lock<std::shared_mutex> statLock(totalStatMutex_);
+        totalStat = totalStatistic_;
+    }
+    if (totalStat == nullptr) {
         HILOGE("totalStat is null. appStatReport func:%{public}s, err: %{public}s", func.c_str(),
             err.errMsg_.c_str());
         return;
@@ -841,8 +851,8 @@ void Service::SaStatReport(const string &bundleName, const string &func, RadarEr
             saStatistic->doBackupSpend_.End();
             saStatistic->doRestoreSpend_ = TimeUtils::GetSpendMS(saStatistic->doRestoreStart_);
         } else {
-            saStatistic = std::make_shared<RadarAppStatistic>(bundleName, totalStatistic_->GetUniqId(),
-                totalStatistic_->GetBizScene());
+            saStatistic = std::make_shared<RadarAppStatistic>(bundleName, totalStat->GetUniqId(),
+                totalStat->GetBizScene());
         }
     }
     saStatistic->ReportSA(func, err);
@@ -1259,14 +1269,23 @@ void Service::CyclicSendScannedInfo(bool isPreciseScan, vector<BIncrementalData>
             std::unique_lock<mutex> lock(ptr->getDataSizeLock_);
             ptr->getDataSizeCon_.wait_for(lock, std::chrono::seconds(WAIT_SCANNING_INFO_SEND_TIME),
                 [ptr] { return ptr->isScannedEnd_.load(); });
-            auto scannedSize = ptr->bundleDataSizeList_.size();
+            size_t scannedSize = 0;
+            {
+                std::lock_guard<std::mutex> listLock(ptr->scannedListLock_);
+                scannedSize = ptr->bundleDataSizeList_.size();
+            }
             allScannedSize += scannedSize;
             HILOGI("ScannedSize = %{public}zu, allScannedSize = %{public}zu", scannedSize, allScannedSize);
             if (!ptr->GetScanningInfo(obj, scannedSize, scanning)) {
                 ptr->SendScannedInfo("", session);
                 continue;
             }
-            ptr->DeleteFromList(scannedSize);
+            std::string scannedInfo;
+            {
+                std::lock_guard<std::mutex> listLock(ptr->scannedListLock_);
+                scannedInfo = ptr->scannedInfo_;
+            }
+            ptr->SendScannedInfo(scannedInfo, session);
             ptr->SendScannedInfo(ptr->scannedInfo_, session);
         }
         ptr->isScannedEnd_.store(false);
@@ -1754,6 +1773,7 @@ void Service::SetBroadCastInfoMap(const std::string &bundleName,
         HILOGE("bundleName empty!");
         return;
     }
+    std::unique_lock<std::shared_mutex> lock(bundleBroadCastLock_);
     bundleBroadCastInfoMap_[bundleName].broadCastInfoMap = broadCastInfoMap;
     bundleBroadCastInfoMap_[bundleName].userId = userId;
     return;
@@ -1761,33 +1781,49 @@ void Service::SetBroadCastInfoMap(const std::string &bundleName,
 
 void Service::BroadCastRestore(const std::string &bundleName, const std::string &broadCastType)
 {
-    if (bundleBroadCastInfoMap_.empty()) {
-        HILOGD("bundleBroadCastInfoMap_ empty, BroadCastRestore fail");
-        return;
-    }
-    if (bundleName == BConstants::BROADCAST_RELEASE_BUNDLES &&
-        session_->GetScenario() == IServiceReverseType::Scenario::RESTORE) {
-        for (const auto &item : bundleBroadCastInfoMap_) {
-            BroadCastSingle(item.first, broadCastType);
+    bool isRestore = session_->GetScenario() == IServiceReverseType::Scenario::RESTORE;
+    bool releaseAll = bundleName == BConstants::BROADCAST_RELEASE_BUNDLES && isRestore;
+    std::vector<std::string> bundleNames;
+    {
+        std::shared_lock<std::shared_mutex> lock(bundleBroadCastLock_);
+        if (bundleBroadCastInfoMap_.empty()) {
+            HILOGD("bundleBroadCastInfoMap_ empty, BroadCastRestore fail");
+            return;
         }
-        return;
+        if (releaseAll) {
+            for (const auto &item : bundleBroadCastInfoMap_) {
+                bundleNames.emplace_back(item.first);
+            }
+        } else if (bundleBroadCastInfoMap_.count(bundleName) != 0) {
+            bundleNames.emplace_back(bundleName);
+        } else {
+            HILOGE("%{public}s not found in bundleBroadCastInfoMap_", bundleName.c_str());
+            return;
+        }
     }
-    if (bundleBroadCastInfoMap_.count(bundleName) == 0) {
-        HILOGE("%{public}s not found in bundleBroadCastInfoMap_", bundleName.c_str());
-        return;
+    for (const auto &name : bundleNames) {
+        BroadCastSingle(name, broadCastType);
     }
-    BroadCastSingle(bundleName, broadCastType);
     return;
 }
 
 void Service::BroadCastSingle(const std::string &bundleName, const std::string &broadCastType)
 {
     std::map<std::string, std::string> broadCastInfoMap;
-    broadCastInfoMap = bundleBroadCastInfoMap_[bundleName].broadCastInfoMap;
+    int userId = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(bundleBroadCastLock_);
+        auto it = bundleBroadCastInfoMap_.find(bundleName);
+        if (it == bundleBroadCastInfoMap_.end()) {
+            return;
+        }
+        broadCastInfoMap = it->second.broadCastInfoMap;
+        userId = it->second.userId;
+    }
     if (broadCastInfoMap.count(broadCastType) && session_->GetScenario() == IServiceReverseType::Scenario::RESTORE) {
         // 分身应用
         BJsonUtil::BundleDetailInfo broadCastInfo = BJsonUtil::ParseBundleNameIndexStr(bundleName);
-        broadCastInfo.userId = bundleBroadCastInfoMap_[bundleName].userId;
+        broadCastInfo.userId = userId;
         broadCastInfo.bundleIndex = broadCastInfo.bundleIndex;
         broadCastInfo.detail = broadCastInfoMap[broadCastType];
         bool notifyRet;
