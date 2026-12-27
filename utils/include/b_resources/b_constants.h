@@ -397,10 +397,9 @@ constexpr int GC_MAX_WAIT_TIME_S = 200;
 
 static inline std::string BUNDLE_DATA_CLONE = ".dataclone";
 
-// 迁移文件路径标识
-static inline std::string MIGRATE_ANCO_INSTALL_PATH = "app_clone_install";
-static inline std::string MIGRATE_ANCO_DATA_PATH = "anco_hmos_data";
-constexpr int32_t SYSTEM_UID_GID = 1000;
+// 调用方白名单校验 tag
+static inline std::string MIGRATE_FILE_VERIFY_TAG = "migrateFile";
+static inline std::string GET_APK_FILE_HANDLE_VERIFY_TAG = "getApkFileHandle";
 
 //FdSan
 const uint64_t FDSAN_EXT_TAG = 0xD004303;

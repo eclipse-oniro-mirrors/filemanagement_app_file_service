@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <set>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 #include <set>
 #include "ianco_backup_callback.h"
@@ -117,6 +118,27 @@ public:
      * @note SA 解析内容并按应用过滤为错误码列表后，经 Want 透传给扩展
      */
     virtual ErrCode GetErrnoSkipConfig(const std::string &bundleName, std::string &config) = 0;
+    /**
+     * @brief 校验调用方在指定文件迁移场景下是否拥有权限
+     *
+     * @param tag 校验场景标识
+     * @param callerBundleName 调用方包名
+     * @return true 拥有权限；false 无权限
+     * @note 由闭源 enhanceService 按 tag 与调用方包名校验文件迁移权限
+     */
+    virtual bool CheckFileMigratePermission(const std::string &tag, const std::string &callerBundleName) = 0;
+    /**
+     * @brief 根据迁移目标路径获取路径映射的 uid、gid
+     *
+     * @param destPath 迁移目标路径
+     * @param uid 输出路径映射的 uid，usePathUidGid 为 true 时有效
+     * @param gid 输出路径映射的 gid，usePathUidGid 为 true 时有效
+     * @param usePathUidGid 输出是否命中路径映射；未命中时由调用方按应用获取
+     * @return 成功返回 ERR_OK，失败返回错误码
+     * @note 路径映射规则由闭源 enhanceService 维护
+     */
+    virtual ErrCode GetMigrateUidGidByPath(const std::string &destPath, uid_t &uid, gid_t &gid,
+        bool &usePathUidGid) = 0;
 };
 }  // namespace OHOS::FileManagement::Backup
 #endif
