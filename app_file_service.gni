@@ -26,3 +26,7 @@ declare_args() {
     power_mgr_enabled = true
   }
 }
+
+declare_args() {
+  app_file_service_folder_authorization_enable = true
+}

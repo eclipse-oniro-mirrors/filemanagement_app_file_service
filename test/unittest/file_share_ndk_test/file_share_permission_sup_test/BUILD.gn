@@ -59,4 +59,9 @@ ohos_unittest("file_share_permission_ndk_sup_test") {
   deps = [
     "${app_file_service_path}/interfaces/innerkits/native:fileshare_native",
   ]
+
+  defines = []
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
 }

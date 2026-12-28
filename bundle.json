@@ -18,6 +18,9 @@
             "SystemCapability.FileManagement.StorageService.Backup",
             "SystemCapability.FileManagement.AppFileService.FolderAuthorization"
         ],
+        "features": [
+            "app_file_service_folder_authorization_enable"
+        ],
         "deps": {
             "components": [
                 "ability_base",

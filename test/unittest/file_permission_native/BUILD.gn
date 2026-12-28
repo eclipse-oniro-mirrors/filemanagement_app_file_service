@@ -65,4 +65,8 @@ ohos_unittest("file_permission_test") {
       "ABILITY_RUNTIME_FEATURE_SANDBOXMANAGER",
     ]
   }
+
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
 }

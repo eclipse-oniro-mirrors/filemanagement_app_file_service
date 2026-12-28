@@ -144,6 +144,9 @@ ohos_shared_library("cj_file_grant_permission_ffi") {
     "napi:cj_bind_native",
   ]
   defines = []
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
   version_script = "libcj_file_grant_permission_ffi.map"
 
   innerapi_tags = [ "platformsdk" ]
