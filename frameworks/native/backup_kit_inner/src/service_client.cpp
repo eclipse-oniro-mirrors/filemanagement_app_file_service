@@ -115,8 +115,7 @@ void ServiceClient::ServiceProxyLoadCallback::FinishLoad(const sptr<IRemoteObjec
     callbackCv_.notify_one();
 }
 
-bool ServiceClient::ServiceProxyLoadCallback::WaitLoadResult(int32_t timeoutMs,
-                                                              sptr<IRemoteObject> &remoteObject)
+bool ServiceClient::ServiceProxyLoadCallback::WaitLoadResult(int32_t timeoutMs, sptr<IRemoteObject> &remoteObject)
 {
     unique_lock<mutex> lock(callbackMutex_);
     bool waitStatus = callbackCv_.wait_for(lock, std::chrono::milliseconds(timeoutMs),
