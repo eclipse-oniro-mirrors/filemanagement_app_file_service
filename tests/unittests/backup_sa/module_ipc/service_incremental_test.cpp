@@ -757,6 +757,14 @@ typedef int (*CallDeviceTaskRequest)(int, uint32_t, uint32_t, CallbackFunc);
 
 constexpr int32_t SERVICE_ID = 5203;
 
+// GC mock 回调上报的进度百分比:DONE 回调报满进度,在途进度回调报半程进度
+constexpr unsigned int GC_TASK_DONE_PERCENT = 100;
+constexpr unsigned int GC_TASK_ONGOING_PERCENT = 50;
+// GC mock 延迟上报 DONE 的毫秒数
+constexpr int GC_MOCK_DONE_DELAY_MS = 100;
+// GC mock 等待用例放行的兜底超时(秒),避免用例异常时测试线程永久挂死
+constexpr int GC_MOCK_RELEASE_WAIT_TIMEOUT_S = 30;
+
 class ServiceIncrementalTest : public testing::Test {
 public:
     static void SetUpTestCase(void);
@@ -889,7 +897,7 @@ int ServiceIncrementalTest::GcFuncMock2(int argv1, unsigned int argv2, unsigned 
 int ServiceIncrementalTest::GcFuncMock3(int argv1, unsigned int argv2, unsigned int argv3, CallbackFunc argv4)
 {
     gcMockThread = thread([argv4]() {
-        argv4(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, 100, 0);
+        argv4(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, GC_TASK_DONE_PERCENT, 0);
     });
     return 0;
 }
@@ -898,8 +906,8 @@ int ServiceIncrementalTest::GcFuncMock4(int argv1, unsigned int argv2, unsigned 
 {
     gcFuncEntered.set_value();
     gcMockThread = thread([argv4]() {
-        this_thread::sleep_for(std::chrono::milliseconds(100));
-        argv4(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, 100, 0);
+        this_thread::sleep_for(std::chrono::milliseconds(GC_MOCK_DONE_DELAY_MS));
+        argv4(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, GC_TASK_DONE_PERCENT, 0);
     });
     return 0;
 }
@@ -936,9 +944,9 @@ int ServiceIncrementalTest::GcFuncMock7(int argv1, unsigned int argv2, unsigned 
     gcMockThread = thread([argv4]() {
         auto release = gcFuncRelease2.get_future();
         // 安全兜底:用例异常未放行时避免测试二进制永久挂死
-        release.wait_for(std::chrono::seconds(30));
-        argv4(1, 0, 50, 5);
-        argv4(BConstants::GC_TASK_DONE, gcRound2Errcode, 100, 5);
+        release.wait_for(std::chrono::seconds(GC_MOCK_RELEASE_WAIT_TIMEOUT_S));
+        argv4(1, 0, GC_TASK_ONGOING_PERCENT, 5);
+        argv4(BConstants::GC_TASK_DONE, gcRound2Errcode, GC_TASK_DONE_PERCENT, 5);
     });
     return 0;
 }
@@ -3141,7 +3149,7 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0104, TestSize.L
     EXPECT_CALL(*dlFuncMock, dlopen(_, _)).WillOnce(Return(handle));
     EXPECT_CALL(*dlFuncMock, dlsym(_, _)).WillOnce(Return(reinterpret_cast<void *>(GcFuncMock4)));
     gcFuncEntered = std::promise<void>();
-    auto gcResult = std::async(std::launch::async, [&]() {
+    auto gcResult = std::async(std::launch::async, [testTriggerType, testWriteSize, testWaitTime]() {
         return service->StartGC(testTriggerType, testWriteSize, testWaitTime);
     });
     gcFuncEntered.get_future().wait();
@@ -3221,7 +3229,7 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0106, TestSize.L
     EXPECT_EQ(res, static_cast<ErrCode> (BError::BackupErrorCode::E_GC_FAILED));
     EXPECT_FALSE(service->gcRunning_.load());
     // 第二轮: 异步发起,任务进入 func 后停在闸门前,StartGC 随后在 wait_for 等待自己的 DONE
-    auto round2 = std::async(std::launch::async, [&]() {
+    auto round2 = std::async(std::launch::async, [testTriggerType, testWriteSize, testWaitTime]() {
         return service->StartGC(testTriggerType, testWriteSize, testWaitTime);
     });
     ASSERT_TRUE(gcFuncEntered2.get_future().wait_for(std::chrono::seconds(10)) ==
@@ -3229,7 +3237,7 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0106, TestSize.L
     // 第一轮的迟到回调在第二轮等待期间到来(DONE + errcode=GC_DEVICE_OK):
     // 若进度/完成状态为跨轮共享,第二轮会被错误唤醒并带回上一轮的 errcode(返回 ERROR_OK)
     ASSERT_NE(savedGcCb, nullptr);
-    savedGcCb(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, 100, 0);
+    savedGcCb(BConstants::GC_TASK_DONE, BConstants::GC_DEVICE_OK, GC_TASK_DONE_PERCENT, 0);
     // 关键断言:未放行第二轮自己的 DONE 前,第二轮不得提前完成
     EXPECT_NE(round2.wait_for(std::chrono::milliseconds(500)), std::future_status::ready);
     // 放行第二轮自己的 DONE(errcode=GC_DEVICE_INCOMPATIBLE),结果应只由本轮回调决定
@@ -3267,7 +3275,7 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_StartGC_0107, TestSize.L
     EXPECT_CALL(*dlFuncMock, dlopen(_, _)).WillRepeatedly(Return(handle));
     EXPECT_CALL(*dlFuncMock, dlsym(_, _)).WillOnce(Return(reinterpret_cast<void *>(GcFuncMock7)));
     // 在途任务完成后携带 GC_TASK_TIMEOUT,应端到端映射为 E_MISSION_TIMEOUT
-    auto round = std::async(std::launch::async, [&]() {
+    auto round = std::async(std::launch::async, [testTriggerType, testWriteSize, testWaitTime]() {
         return service->StartGC(testTriggerType, testWriteSize, testWaitTime);
     });
     ASSERT_TRUE(gcFuncEntered2.get_future().wait_for(std::chrono::seconds(10)) ==
