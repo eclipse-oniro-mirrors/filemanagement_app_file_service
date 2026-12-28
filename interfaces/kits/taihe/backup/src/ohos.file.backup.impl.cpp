@@ -802,7 +802,6 @@ private:
         ::taihe::set_business_error(SYSTEM_PERMISSION, "IsSystemApp error");
         return ::taihe::string("");
     }
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called getBackupVersion, failed to get proxy");
@@ -832,7 +831,6 @@ private:
         return data;
     }
     auto fd = make_shared<UniqueFd>();
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGI("called LocalCapabilities::AsyncCallback cbExec, failed to get proxy");
@@ -870,7 +868,6 @@ FileData GetLocalCapabilitiesSync2(::taihe::array_view<::ohos::file::backup::Inc
         bundleNames.push_back(data);
     }
     auto fd = make_shared<UniqueFd>();
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGI("called LocalCapabilities::AsyncDataList cbExec, failed to get proxy");
@@ -898,7 +895,6 @@ FileData GetLocalCapabilitiesSync2(::taihe::array_view<::ohos::file::backup::Inc
     }
 
     std::string result;
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called DoGetBackupInfo,failed to get proxy");
@@ -933,7 +929,6 @@ bool updateTimer(::taihe::string_view bundleName, int32_t timeout) {
     std::string bundleName_(bundleName);
     uint32_t timeout_ = static_cast<uint32_t>(timeout);
 
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called DoUpdateTimer,failed to get proxy");
@@ -965,7 +960,6 @@ bool updateSendRate(::taihe::string_view bundleName, int32_t sendRate) {
     std::string bundleName_(bundleName);
     uint32_t sendRate_ = static_cast<uint32_t>(sendRate);
 
-    ServiceClient::InvaildInstance();
     auto proxy = ServiceClient::GetInstance();
     if (!proxy) {
         HILOGE("called UpdateSendRate,failed to get proxy");

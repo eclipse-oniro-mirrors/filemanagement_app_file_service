@@ -27,6 +27,10 @@ using namespace std;
 BSessionBackup::~BSessionBackup()
 {
     HILOGE("BSessionBackup Destory");
+    auto remoteObj = deathRemote_.promote();
+    if (remoteObj != nullptr && deathRecipient_ != nullptr) {
+        remoteObj->RemoveDeathRecipient(deathRecipient_);
+    }
     deathRecipient_ = nullptr;
 }
 
@@ -35,7 +39,6 @@ unique_ptr<BSessionBackup> BSessionBackup::Init(Callbacks callbacks)
     try {
         HILOGI("Init BackupSession Begin");
         auto backup = make_unique<BSessionBackup>();
-        ServiceClient::InvaildInstance();
         auto proxy = ServiceClient::GetInstance();
         if (proxy == nullptr) {
             HILOGI("Failed to get backup service");
@@ -65,7 +68,6 @@ unique_ptr<BSessionBackup> BSessionBackup::Init(Callbacks callbacks,
     try {
         HILOGI("Init BackupSession Begin");
         auto backup = make_unique<BSessionBackup>();
-        ServiceClient::InvaildInstance();
         auto proxy = ServiceClient::GetInstance();
         if (proxy == nullptr) {
             HILOGI("Failed to get backup service");
@@ -100,12 +102,21 @@ void BSessionBackup::RegisterBackupServiceDied(std::function<void()> functor)
     }
 
     auto callback = [functor](const wptr<IRemoteObject> &obj) {
-        ServiceClient::InvaildInstance();
         HILOGI("Backup service died");
         functor();
     };
+    auto oldRemote = deathRemote_.promote();
+    if (oldRemote != nullptr && deathRecipient_ != nullptr) {
+        oldRemote->RemoveDeathRecipient(deathRecipient_);
+    }
     deathRecipient_ = sptr(new SvcDeathRecipient(callback));
-    remoteObj->AddDeathRecipient(deathRecipient_);
+    if (!remoteObj->AddDeathRecipient(deathRecipient_)) {
+        HILOGE("Failed to add death recipient");
+        deathRecipient_ = nullptr;
+        deathRemote_ = nullptr;
+        return;
+    }
+    deathRemote_ = remoteObj;
 }
 
 ErrCode BSessionBackup::Start()

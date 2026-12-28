@@ -135,6 +135,7 @@ private:
 
 private:
     sptr<SvcDeathRecipient> deathRecipient_;
+    wptr<IRemoteObject> deathRemote_;
     Callbacks callbacks_;
     std::atomic<bool> isAppend_ {false};
     std::mutex mutex_;

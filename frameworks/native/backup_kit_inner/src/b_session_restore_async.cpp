@@ -31,6 +31,10 @@ BSessionRestoreAsync::~BSessionRestoreAsync()
 {
     HILOGE("BSessionRestoreAsync Destory");
     callbacks_ = {};
+    auto remoteObj = deathRemote_.promote();
+    if (remoteObj != nullptr && deathRecipient_ != nullptr) {
+        remoteObj->RemoveDeathRecipient(deathRecipient_);
+    }
     deathRecipient_ = nullptr;
 }
 
@@ -38,7 +42,6 @@ shared_ptr<BSessionRestoreAsync> BSessionRestoreAsync::Init(Callbacks callbacks)
 {
     try {
         auto restore = make_shared<BSessionRestoreAsync>(callbacks);
-        ServiceClient::InvaildInstance();
         auto proxy = ServiceClient::GetInstance();
         if (proxy == nullptr) {
             HILOGI("Failed to get backup service");
@@ -162,8 +165,18 @@ void BSessionRestoreAsync::RegisterBackupServiceDied(std::function<void()> funct
     }
 
     auto callback = [functor](const wptr<IRemoteObject> &obj) { functor(); };
+    auto oldRemote = deathRemote_.promote();
+    if (oldRemote != nullptr && deathRecipient_ != nullptr) {
+        oldRemote->RemoveDeathRecipient(deathRecipient_);
+    }
     deathRecipient_ = sptr(new SvcDeathRecipient(callback));
-    remoteObj->AddDeathRecipient(deathRecipient_);
+    if (!remoteObj->AddDeathRecipient(deathRecipient_)) {
+        HILOGE("Failed to add death recipient");
+        deathRecipient_ = nullptr;
+        deathRemote_ = nullptr;
+        return;
+    }
+    deathRemote_ = remoteObj;
 }
 
 ErrCode BSessionRestoreAsync::Cancel(std::string bundleName)

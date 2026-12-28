@@ -30,23 +30,28 @@ namespace OHOS::FileManagement::Backup {
 class ServiceClient {
 
 public:
-    static sptr<IService> GetServiceProxyPointer();
     static sptr<IService> GetInstance();
-    static void InvaildInstance();
-    bool CheckServiceProxy();
-public:
- explicit ServiceClient();
-    ~ServiceClient();
+
 public:
     class ServiceProxyLoadCallback : public SystemAbilityLoadCallbackStub {
     public:
         void OnLoadSystemAbilitySuccess(int32_t systemAbilityId, const sptr<IRemoteObject> &remoteObject) override;
         void OnLoadSystemAbilityFail(int32_t systemAbilityId) override;
+        bool WaitLoadResult(int32_t timeoutMs, sptr<IRemoteObject> &remoteObject);
 
-    public:
-        std::condition_variable proxyConVar_;
-        std::atomic<bool> isLoadSuccess_ = {false};
+    private:
+        void FinishLoad(const sptr<IRemoteObject> &remoteObject);
+
+    private:
+        std::mutex callbackMutex_;
+        std::condition_variable callbackCv_;
+        bool finished_ = false;
+        sptr<IRemoteObject> remoteObject_ = nullptr;
     };
+
+private:
+    static sptr<IRemoteObject> LoadBackupSa();
+    static void InvalidInstanceForRemote(const wptr<IRemoteObject> &remoteObj);
 
 private:
     static inline std::mutex proxyMutex_;
