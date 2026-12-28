@@ -74,7 +74,6 @@ struct MediaUriInfo {
 std::mutex SandboxHelper::mapMutex_;
 std::mutex SandboxHelper::libMediaMutex_;
 void* SandboxHelper::libMediaHandle_;
-std::once_flag SandboxHelper::libMediaOnce_;
 
 string SandboxHelper::Encode(const string &uri)
 {

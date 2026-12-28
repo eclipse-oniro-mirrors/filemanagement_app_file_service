@@ -1283,8 +1283,8 @@ void Service::CyclicSendScannedInfo(bool isPreciseScan, vector<BIncrementalData>
                 std::lock_guard<std::mutex> listLock(ptr->scannedListLock_);
                 scannedInfo = ptr->scannedInfo_;
             }
+            ptr->DeleteFromList(scannedSize);
             ptr->SendScannedInfo(scannedInfo, session);
-            ptr->SendScannedInfo(ptr->scannedInfo_, session);
         }
         ptr->isScannedEnd_.store(false);
         for (const auto &bundleIncrementalData : bundleNameList) {

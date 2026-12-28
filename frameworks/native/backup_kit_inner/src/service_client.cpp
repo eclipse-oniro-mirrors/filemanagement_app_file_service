@@ -33,8 +33,7 @@ bool ServiceClient::CheckServiceProxy()
 {
     sptr<IService> proxy = ServiceClient::GetInstance();
     unique_lock<mutex> lock(proxyMutex_);
-    serviceProxy_ = proxy;
-    return serviceProxy_ != nullptr;
+    return proxy != nullptr;
 }
 
 sptr<IService> ServiceClient::GetServiceProxyPointer()

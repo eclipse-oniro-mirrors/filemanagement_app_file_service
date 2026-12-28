@@ -2084,6 +2084,7 @@ ErrCode BackupExtExtension::HandleOnRelease(int32_t scenario)
         execOnReleaseCon_.wait_for(lock, std::chrono::milliseconds(BConstants::APP_ON_RELEASE_MAX_TIMEOUT),
             [this] { return stopWaitOnRelease_.load(); });
         stopWaitOnRelease_.store(true);
+        isOnReleased_.store(true);
         return ERR_OK;
     } catch (...) {
         HILOGE("Failed to HandleOnRelease");
@@ -2162,6 +2163,7 @@ void BackupExtExtension::HandleExtOnRelease(bool isAppResultReport, ErrCode errC
             extPtr->execOnReleaseCon_.wait_for(lock, std::chrono::milliseconds(BConstants::APP_ON_RELEASE_MAX_TIMEOUT),
                 [extPtr] { return extPtr->stopWaitOnRelease_.load(); });
             extPtr->stopWaitOnRelease_.store(true);
+            extPtr->isOnReleased_.store(true);
         }
         extPtr->HandleExtDisconnect(isAppResultReport, errCode);
     };
@@ -2424,6 +2426,13 @@ void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_p
                                                  bool isSupportWithoutTar)
 {
     std::unique_lock<std::mutex> lock(appendManageJsonLock_);
+    auto pendingGuard = [this, n = tmpFiles.size()]() {
+        size_t prev = pendingAppendCount_.fetch_sub(n);
+        if (prev < n) {
+            HILOGE("DoAppendFiles: pendingAppendCount_ underflow, prev=%{public}zu, sub=%{public}zu", prev, n);
+        }
+        initManageJsonCon_.notify_all();
+    };
     std::unique_lock<std::mutex> fdLock(manageJsonFdLock_);
     {
         // 与 Init/CloseManageJsonFd 串行，避免会话切换时写入已关闭或复用的 fd
@@ -2431,17 +2440,23 @@ void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_p
             HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
             appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
             fdLock.unlock();
-            pendingAppendCount_.fetch_sub(tmpFiles.size());
-            initManageJsonCon_.notify_all();
+            pendingGuard();
             return;
         }
-        for (const auto &item : tmpFiles) {
-            AppendFileToManageJson(item, isSupportWithoutTar);
+        try {
+            for (const auto &item : tmpFiles) {
+                AppendFileToManageJson(item, isSupportWithoutTar);
+            }
+        } catch (...) {
+            HILOGE("DoAppendFiles: AppendFileToManageJson exception");
+            appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
+            fdLock.unlock();
+            pendingGuard();
+            return;
         }
     }
     fdLock.unlock();
-    pendingAppendCount_.fetch_sub(tmpFiles.size());
-    initManageJsonCon_.notify_all();
+    pendingGuard();
 }
 
 void BackupExtExtension::AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, bool isSupportWithoutTar)

@@ -853,7 +853,6 @@ private:
     void WriteToList(BJsonUtil::BundleDataSize bundleDataSize);
 
     void DeleteFromList(size_t scannedSize);
-    void DeleteFromListInner(size_t scannedSize);
 
     void WriteScannedInfoToList(const string &bundleName, int64_t dataSize, int64_t incDataSize);
 
@@ -863,7 +862,6 @@ private:
         CounterHelper counterHelper);
 
     bool GetScanningInfo(wptr<Service> obj, size_t scannedSize, string &scanning);
-    bool GetScanningInfoInner(size_t scannedSize, string &scanning);
 
     void SetScanningInfo(string &scanning, string name);
 
