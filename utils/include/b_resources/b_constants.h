@@ -211,7 +211,7 @@ static inline std::string BUNDLE_FILE_MANAGER = ".filemanager";
 static inline std::string BUNDLE_MEDIAL_DATA = "com.ohos.medialibrary.medialibrarydata";
 // SA Ext
 constexpr int BACKUP_DEFAULT_SA_ID = -1;
-constexpr int BACKUP_SA_RELOAD_MAX = 2;
+constexpr int BACKUP_SA_LOAD_MAX_ATTEMPTS = 2; // SA扩展最大加载尝试次数（首次+重试一次）
 static inline std::string EXTENSION_BACKUP = "backup";
 static inline std::string EXTENSION_RESTORE = "restore";
 // 路径校验

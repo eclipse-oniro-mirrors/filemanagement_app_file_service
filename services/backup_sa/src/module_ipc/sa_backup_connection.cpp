@@ -53,7 +53,7 @@ ErrCode SABackupConnection::DisconnectBackupSAExt()
         saId = saId_;
         string().swap(bundleName_);
         saId_ = BConstants::BACKUP_DEFAULT_SA_ID;
-        reloadNum_.store(0);
+        loadAttemptNum_.store(0);
     }
     sptr<ISystemAbilityManager> samgrProxy = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
         if (!samgrProxy) {
@@ -87,11 +87,6 @@ ErrCode SABackupConnection::LoadBackupSAExt()
         onConnectedCb_(bundleName_);
         return BError(BError::Codes::OK);
     }
-    if (reloadNum_.load() >= BConstants::BACKUP_SA_RELOAD_MAX) {
-        HILOGI("SA %{public}d reload done and return", saId_);
-        onDiedCb_(bundleName_);
-        return BError(BError::Codes::SA_EXT_RELOAD_FAIL);
-    }
     vector<ISystemAbilityManager::SaExtensionInfo> saExtentionInfos;
     sptr<ISystemAbilityManager> samgrProxy = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
     if (!samgrProxy) {
@@ -116,6 +111,11 @@ ErrCode SABackupConnection::LoadBackupSAExt()
             return BError(BError::Codes::OK);
         }
     }
+    if (loadAttemptNum_.load() >= BConstants::BACKUP_SA_LOAD_MAX_ATTEMPTS) {
+        HILOGI("SA %{public}d load attempts exhausted", saId_);
+        onDiedCb_(bundleName_);
+        return BError(BError::Codes::SA_EXT_RELOAD_FAIL);
+    }
     return LoadBackupSAExtInner();
 }
 
@@ -131,19 +131,26 @@ ErrCode SABackupConnection::LoadBackupSAExtInner()
         HILOGE("loadCallback is nullptr");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
+    // 每次发起加载前递增，失败或超时路径也会消耗一次尝试次数
+    loadAttemptNum_.fetch_add(1);
     int32_t ret = samgrProxy->LoadSystemAbility(saId_, loadCallback);
     if (ret != ERR_OK) {
         HILOGE("Failed to Load systemAbility, systemAbility:%{public}d. ret code:%{public}d", saId_, ret);
-        return BError(BError::Codes::SA_EXT_ERR_SAMGR);
+        return LoadBackupSAExt();
     }
     unique_lock<mutex> lock(mutex_);
     isLoaded_.store(true);
-    reloadNum_.store(reloadNum_.load() + 1);
     auto waitStatus =
         loadCallback->proxyConVar_.wait_for(lock, std::chrono::milliseconds(BConstants::BACKUP_LOADSA_TIMEOUT_MS),
-                                            [loadCallback]() { return loadCallback->isLoadSuccess_.load(); });
+                                            [loadCallback]() { return loadCallback->isLoadFinished_.load(); });
     if (!waitStatus) {
         HILOGE("Load sa %{public}d timeout", saId_);
+        isConnected_.store(false);
+        lock.unlock();
+        return LoadBackupSAExt();
+    }
+    if (!loadCallback->isLoadSuccess_.load()) {
+        HILOGE("Load sa %{public}d failed", saId_);
         isConnected_.store(false);
         lock.unlock();
         return LoadBackupSAExt();
@@ -261,10 +268,12 @@ void SABackupConnection::SALoadCallback::OnLoadSystemAbilitySuccess(int32_t syst
            (remoteObject != nullptr) ? "true" : "false");
     if (remoteObject == nullptr) {
         isLoadSuccess_.store(false);
+        isLoadFinished_.store(true);
         proxyConVar_.notify_one();
         return;
     }
     isLoadSuccess_.store(true);
+    isLoadFinished_.store(true);
     proxyConVar_.notify_one();
 }
 
@@ -272,6 +281,7 @@ void SABackupConnection::SALoadCallback::OnLoadSystemAbilityFail(int32_t systemA
 {
     HILOGE("Load backup sa failed, systemAbilityId:%{public}d", systemAbilityId);
     isLoadSuccess_.store(false);
+    isLoadFinished_.store(true);
     proxyConVar_.notify_one();
 }
 } // namespace OHOS::FileManagement::Backup
