@@ -31,9 +31,9 @@ namespace FileUri {
 extern "C" {
 char* MallocCString(const std::string& origin)
 {
-    if (origin.empty()) {
-        return nullptr;
-    }
+    // Return a 1-byte "" instead of nullptr for empty strings: an empty
+    // result (e.g. GetRealPath() failure) must not reach the Cangjie side as
+    // a null CString, where cPath.toString() would be undefined behavior.
     if (origin.length() > OHOS::FileManagement::Backup::BConstants::PARAM_STARING_MAX_MEMORY) {
         LOGE("The param origin is too big");
         return nullptr;

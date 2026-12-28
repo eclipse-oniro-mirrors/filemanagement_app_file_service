@@ -16,11 +16,20 @@
 #ifndef OHOS_FILE_FILEURI_URI_FFI_H
 #define OHOS_FILE_FILEURI_URI_FFI_H
 
+#include <memory>
 #include <string>
 
 #include "uri.h"
 #include "native/ffi_remote_data.h"
 #include "cj_ffi/cj_common_ffi.h"
+
+namespace OHOS {
+namespace AppFileService {
+namespace ModuleFileUri {
+class FileUri;
+}
+}  // namespace AppFileService
+}  // namespace OHOS
 
 namespace OHOS {
 namespace CJSystemapi {
@@ -30,12 +39,18 @@ class FileUriImpl : public OHOS::FFI::FFIData {
     DECL_TYPE(FileUriImpl, OHOS::FFI::FFIData)
 public:
     explicit FileUriImpl(const std::string &uriOrPath);
+    ~FileUriImpl() override;
 
     std::string GetName();
     std::string GetPath();
     std::string ToString();
 private:
-    Uri uri_;
+    // Hold the native ModuleFileUri::FileUri by pointer (forward-declared) to
+    // avoid the file_uri.h name clash between this directory and the
+    // innerkits include root; GetPath() delegates to its GetRealPath() so the
+    // Cangjie "path" property matches the ArkTS one (authority/bundleName
+    // mapping for cross-app, media and network URIs).
+    std::unique_ptr<OHOS::AppFileService::ModuleFileUri::FileUri> fileUri_;
 };
 
 }
