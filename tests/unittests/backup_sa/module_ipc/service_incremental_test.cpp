@@ -760,6 +760,8 @@ constexpr int32_t SERVICE_ID = 5203;
 // GC mock 回调上报的进度百分比:DONE 回调报满进度,在途进度回调报半程进度
 constexpr unsigned int GC_TASK_DONE_PERCENT = 100;
 constexpr unsigned int GC_TASK_ONGOING_PERCENT = 50;
+// GC mock 回调上报的进度间隔(gap)值
+constexpr unsigned int GC_TASK_REPORT_GAP = 5;
 // GC mock 延迟上报 DONE 的毫秒数
 constexpr int GC_MOCK_DONE_DELAY_MS = 100;
 // GC mock 等待用例放行的兜底超时(秒),避免用例异常时测试线程永久挂死
@@ -945,8 +947,8 @@ int ServiceIncrementalTest::GcFuncMock7(int argv1, unsigned int argv2, unsigned 
         auto release = gcFuncRelease2.get_future();
         // 安全兜底:用例异常未放行时避免测试二进制永久挂死
         release.wait_for(std::chrono::seconds(GC_MOCK_RELEASE_WAIT_TIMEOUT_S));
-        argv4(1, 0, GC_TASK_ONGOING_PERCENT, 5);
-        argv4(BConstants::GC_TASK_DONE, gcRound2Errcode, GC_TASK_DONE_PERCENT, 5);
+        argv4(1, 0, GC_TASK_ONGOING_PERCENT, GC_TASK_REPORT_GAP);
+        argv4(BConstants::GC_TASK_DONE, gcRound2Errcode, GC_TASK_DONE_PERCENT, GC_TASK_REPORT_GAP);
     });
     return 0;
 }
