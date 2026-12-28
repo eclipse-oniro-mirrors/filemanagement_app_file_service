@@ -1005,7 +1005,7 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         }
         HILOGI("GetBackupInfo callBackup start. errCode = %{public}d, result = %{public}s", errCode, result.c_str());
         if (errCode == ERR_OK) {
-            std::lock_guard<std::mutex> lock(ptr->backupInfoMutex_);
+            std::lock_guard<std::mutex> lock(extensionPtr->backupInfoMutex_);
             extensionPtr->backupInfo_ = result;
         }
     };
@@ -1989,8 +1989,6 @@ void BackupExtExtension::DoBackupTask()
     if (indexRet != ERR_OK) {
         HILOGE("report app file ready fail, err=%{public}d", indexRet);
         ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
-        fdLock.unlock();
-        pendingAppendCount_.fetch_sub(tmpFiles.size());
     }
 
     DoBackupEnd();
@@ -2404,6 +2402,7 @@ void BackupExtExtension::CloseManageJsonFd()
 void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles,
                                        bool isSupportWithoutTar)
 {
+    pendingAppendCount_.fetch_add(tmpFiles.size());
     auto task = [obj {wptr<BackupExtExtension>(this)}, tmpFiles, isSupportWithoutTar]() {
         auto ptr = obj.promote();
         if (ptr == nullptr) {
@@ -2428,7 +2427,6 @@ void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_p
     std::unique_lock<std::mutex> fdLock(manageJsonFdLock_);
     {
         // 与 Init/CloseManageJsonFd 串行，避免会话切换时写入已关闭或复用的 fd
-        std::lock_guard<std::mutex> fdLock(manageJsonFdLock_);
         if (manageJsonFd_.Get() < 0) {
             HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
             appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
