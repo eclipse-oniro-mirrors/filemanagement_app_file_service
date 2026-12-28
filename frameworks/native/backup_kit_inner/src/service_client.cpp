@@ -29,22 +29,6 @@
 namespace OHOS::FileManagement::Backup {
 using namespace std;
 
-ServiceClient::ServiceClient() = default;
-
-ServiceClient::~ServiceClient() = default;
-
-bool ServiceClient::CheckServiceProxy()
-{
-    return GetServiceProxyPointer() != nullptr;
-}
-
-sptr<IService> ServiceClient::GetServiceProxyPointer()
-{
-    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
-    unique_lock<mutex> lock(proxyMutex_);
-    return serviceProxy_;
-}
-
 sptr<IRemoteObject> ServiceClient::LoadBackupSa()
 {
     auto samgr = SystemAbilityManagerClient::GetInstance().GetSystemAbilityManager();
@@ -94,7 +78,10 @@ sptr<IService> ServiceClient::GetInstance()
         HILOGE("Failed to get service proxy or remote object");
         return nullptr;
     }
-    sptr<SvcDeathRecipient> recipient = CreateDeathRecipient();
+    auto callback = [](const wptr<IRemoteObject> &remoteObj) {
+        ServiceClient::InvalidInstanceForRemote(remoteObj);
+    };
+    sptr<SvcDeathRecipient> recipient = sptr(new SvcDeathRecipient(callback));
     if (recipient == nullptr || !remoteObject->AddDeathRecipient(recipient)) {
         HILOGE("AddDeathRecipient failed");
         return nullptr;
@@ -102,25 +89,8 @@ sptr<IService> ServiceClient::GetInstance()
     {
         unique_lock<mutex> lock(proxyMutex_);
         serviceProxy_ = proxy;
-        deathRecipient_ = recipient;
     }
     return proxy;
-}
-
-void ServiceClient::InvaildInstance()
-{
-    HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
-    HILOGI("Invalid Instance");
-    sptr<IService> oldProxy;
-    sptr<SvcDeathRecipient> oldRecipient;
-    {
-        unique_lock<mutex> lock(proxyMutex_);
-        oldProxy = serviceProxy_;
-        oldRecipient = deathRecipient_;
-        serviceProxy_ = nullptr;
-        deathRecipient_ = nullptr;
-    }
-    ServiceClient::RemoveDeathRecipient(oldProxy, oldRecipient);
 }
 
 void ServiceClient::InvalidInstanceForRemote(const wptr<IRemoteObject> &remoteObj)
@@ -135,26 +105,6 @@ void ServiceClient::InvalidInstanceForRemote(const wptr<IRemoteObject> &remoteOb
     }
     HILOGI("Backup service died, invalidate service proxy");
     serviceProxy_ = nullptr;
-    deathRecipient_ = nullptr;
-}
-
-sptr<SvcDeathRecipient> ServiceClient::CreateDeathRecipient()
-{
-    auto callback = [](const wptr<IRemoteObject> &remoteObj) {
-        ServiceClient::InvalidInstanceForRemote(remoteObj);
-    };
-    return sptr(new SvcDeathRecipient(callback));
-}
-
-void ServiceClient::RemoveDeathRecipient(const sptr<IService> &proxy, const sptr<SvcDeathRecipient> &recipient)
-{
-    if (proxy == nullptr || recipient == nullptr) {
-        return;
-    }
-    auto remoteObj = proxy->AsObject();
-    if (remoteObj != nullptr) {
-        remoteObj->RemoveDeathRecipient(recipient);
-    }
 }
 
 void ServiceClient::ServiceProxyLoadCallback::FinishLoad(const sptr<IRemoteObject> &remoteObject)

@@ -112,12 +112,12 @@ class ServiceClientTest : public testing::Test {
 public:
     void SetUp() override
     {
-        ServiceClient::InvaildInstance();
+        ServiceClient::serviceProxy_ = nullptr;
     }
 
     void TearDown() override
     {
-        ServiceClient::InvaildInstance();
+        ServiceClient::serviceProxy_ = nullptr;
     }
 };
 
@@ -167,38 +167,19 @@ HWTEST_F(ServiceClientTest, SUB_service_client_test_0400, testing::ext::TestSize
 
 HWTEST_F(ServiceClientTest, SUB_service_client_test_0500, testing::ext::TestSize.Level1)
 {
-    sptr<TestRemoteObject> remote = sptr(new TestRemoteObject());
-    sptr<IRemoteObject> remoteObject = remote;
-    sptr<IService> proxy = iface_cast<IService>(remoteObject);
-    ASSERT_TRUE(proxy != nullptr);
-    ServiceClient::serviceProxy_ = proxy;
-    ServiceClient::deathRecipient_ = ServiceClient::CreateDeathRecipient();
-    ServiceClient client;
-    EXPECT_TRUE(client.CheckServiceProxy());
-    ServiceClient::InvaildInstance();
-    EXPECT_TRUE(ServiceClient::serviceProxy_ == nullptr);
-    EXPECT_TRUE(ServiceClient::deathRecipient_ == nullptr);
-    EXPECT_EQ(remote->GetRemoveCount(), 1);
-    EXPECT_FALSE(client.CheckServiceProxy());
-}
-
-HWTEST_F(ServiceClientTest, SUB_service_client_test_0600, testing::ext::TestSize.Level1)
-{
     sptr<TestRemoteObject> current = sptr(new TestRemoteObject());
     sptr<TestRemoteObject> stale = sptr(new TestRemoteObject());
     sptr<IRemoteObject> currentObject = current;
     ServiceClient::serviceProxy_ = iface_cast<IService>(currentObject);
     ASSERT_TRUE(ServiceClient::serviceProxy_ != nullptr);
-    ServiceClient::deathRecipient_ = ServiceClient::CreateDeathRecipient();
     ServiceClient::InvalidInstanceForRemote(stale);
     ASSERT_TRUE(ServiceClient::serviceProxy_ != nullptr);
     EXPECT_TRUE(ServiceClient::serviceProxy_->AsObject().GetRefPtr() == current.GetRefPtr());
     ServiceClient::InvalidInstanceForRemote(current);
     EXPECT_TRUE(ServiceClient::serviceProxy_ == nullptr);
-    EXPECT_TRUE(ServiceClient::deathRecipient_ == nullptr);
 }
 
-HWTEST_F(ServiceClientTest, SUB_service_client_test_0700, testing::ext::TestSize.Level1)
+HWTEST_F(ServiceClientTest, SUB_service_client_test_0600, testing::ext::TestSize.Level1)
 {
     sptr<TestRemoteObject> remote = sptr(new TestRemoteObject());
     sptr<IRemoteObject> remoteObject = remote;
@@ -217,7 +198,7 @@ HWTEST_F(ServiceClientTest, SUB_service_client_test_0700, testing::ext::TestSize
     EXPECT_EQ(remote->GetRemoveCount(), 2);
 }
 
-HWTEST_F(ServiceClientTest, SUB_service_client_test_0800, testing::ext::TestSize.Level1)
+HWTEST_F(ServiceClientTest, SUB_service_client_test_0700, testing::ext::TestSize.Level1)
 {
     sptr<TestRemoteObject> remote = sptr(new TestRemoteObject());
     remote->SetAddResult(false);

@@ -24,20 +24,14 @@
 #include "b_file_info.h"
 #include "backup_incremental_data.h"
 #include "iservice.h"
-#include "svc_death_recipient.h"
 #include "system_ability_load_callback_stub.h"
 
 namespace OHOS::FileManagement::Backup {
 class ServiceClient {
 
 public:
-    static sptr<IService> GetServiceProxyPointer();
     static sptr<IService> GetInstance();
-    static void InvaildInstance();
-    bool CheckServiceProxy();
-public:
- explicit ServiceClient();
-    ~ServiceClient();
+
 public:
     class ServiceProxyLoadCallback : public SystemAbilityLoadCallbackStub {
     public:
@@ -58,14 +52,11 @@ public:
 private:
     static sptr<IRemoteObject> LoadBackupSa();
     static void InvalidInstanceForRemote(const wptr<IRemoteObject> &remoteObj);
-    static sptr<SvcDeathRecipient> CreateDeathRecipient();
-    static void RemoveDeathRecipient(const sptr<IService> &proxy, const sptr<SvcDeathRecipient> &recipient);
 
 private:
     static inline std::mutex proxyMutex_;
     static inline std::mutex getInstanceMutex_;
     static inline sptr<IService> serviceProxy_ = nullptr;
-    static inline sptr<SvcDeathRecipient> deathRecipient_ = nullptr;
 };
 } // namespace OHOS::FileManagement::Backup
 
