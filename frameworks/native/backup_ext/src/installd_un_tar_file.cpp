@@ -16,7 +16,9 @@
 #include "installd_un_tar_file.h"
 
 #include <cstdio>
+#include <cstring>
 #include <directory_ex.h>
+#include <limits>
 #include <string>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -43,7 +45,8 @@ uid_t FixUpOwnerDirFile(const uid_t uid, const gid_t gid, const uid_t owner, gid
 
     if (uid == gid) {
         newGid = newUid;
-    } else if (0 == ((gid - uid) % UID_GID_OFFSET)) {
+    } else if (gid > uid && 0 == ((gid - uid) % UID_GID_OFFSET) &&
+               (gid - uid) <= std::numeric_limits<gid_t>::max() - newUid) {
         newGid = (gid - uid) + newUid;
     } else {
         newGid = gid;
@@ -54,8 +57,11 @@ uid_t FixUpOwnerDirFile(const uid_t uid, const gid_t gid, const uid_t owner, gid
 
 off_t ParseOctalStr(const char* p, size_t n)
 {
+    if (p == nullptr || n == 0) {
+        return 0;
+    }
     off_t ret = 0;
-    std::string octalStr(p);
+    std::string octalStr(p, strnlen(p, n));
     auto it = octalStr.begin();
 
     while (it != octalStr.end() && (*it < '0' || *it > '7') && n > 0) {
@@ -64,8 +70,12 @@ off_t ParseOctalStr(const char* p, size_t n)
     }
 
     while (it != octalStr.end() && *it >= '0' && *it <= '7' && n > 0) {
+        off_t digit = *it - '0';
+        if (ret > (std::numeric_limits<off_t>::max() - digit) / static_cast<off_t>(OCTAL)) {
+            return std::numeric_limits<off_t>::max();
+        }
         ret *= OCTAL;
-        ret += *it - '0';
+        ret += digit;
         ++it;
         --n;
     }
@@ -308,6 +318,9 @@ bool UnTarFile::IsValidTarBlock(const TarHeader *tarHeader)
 
 bool UnTarFile::IsEmptyBlock(const char *p)
 {
+    if (p == nullptr) {
+        return true;
+    }
     return ('\0' == p[0]);
 }
 
@@ -327,7 +340,7 @@ int UnTarFile::CheckFileAndInitPath(const char *rootPath, ParseTarPath *parseTar
     tarSize = ftello(FilePtr);
     // reback file to begin
     fseeko(FilePtr, 0L, SEEK_SET);
-    if (tarSize % BLOCK_SIZE != 0) {
+    if (tarSize < 0 || tarSize % BLOCK_SIZE != 0) {
         LOGE("tarfile size should be a multiple of 512 bytes");
         return ERR_FORMAT;
     }
@@ -355,17 +368,29 @@ void UnTarFile::HandleSymType(ParseTarPath *parseTarPath, bool &isSkip, bool &is
     }
 }
 
+static bool InitTarFileInfo(const char *buff, FILE *filePtr, TarFileInfo &tarFileInfo)
+{
+    tarFileInfo.fileSize = ParseOctalStr(buff + TSIZE_BASE, TSIZE_LEN);
+    if (tarFileInfo.fileSize < 0) {
+        tarFileInfo.fileSize = 0;
+    }
+    tarFileInfo.fileBlockCnt = (tarFileInfo.fileSize + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    if (tarFileInfo.fileBlockCnt > LLONG_MAX / BLOCK_SIZE) {
+        LOGE("File block count overflow, fileSize: %{public}llu",
+             static_cast<unsigned long long>(tarFileInfo.fileSize));
+        return false;
+    }
+    tarFileInfo.pos = ftello(filePtr);
+    return true;
+}
+
 bool UnTarFile::ProcessTarBlock(char *buff, EParseType type, ParseTarPath *parseTarPath, bool &isSkip, bool &isSoftLink)
 {
     TarHeader *tarHeader = (TarHeader *)buff;
     TarFileInfo tarFileInfo = {};
-    tarFileInfo.fileSize = ParseOctalStr(buff + TSIZE_BASE, TSIZE_LEN);
-    tarFileInfo.fileBlockCnt = (tarFileInfo.fileSize + BLOCK_SIZE - 1) / BLOCK_SIZE;
-    if (tarFileInfo.fileBlockCnt > LLONG_MAX / BLOCK_SIZE) {
-        LOGE("File block count overflow, fileSize: %{public}llu", (unsigned long long)tarFileInfo.fileSize);
+    if (!InitTarFileInfo(buff, FilePtr, tarFileInfo)) {
         return false;
     }
-    tarFileInfo.pos = ftello(FilePtr);
     switch (tarHeader->typeflag) {
         case SPLIT_START_TYPE:
         case SPLIT_END_TYPE:
@@ -374,7 +399,8 @@ bool UnTarFile::ProcessTarBlock(char *buff, EParseType type, ParseTarPath *parse
                 isSplit = true;
                 return false;
             }
-        case REGTYPE: // fall-through
+            [[fallthrough]];
+        case REGTYPE:
         case AREGTYPE:
             HandleRegularFile(buff, type, parseTarPath, isSkip, tarFileInfo);
             break;
@@ -428,8 +454,9 @@ void UnTarFile::HandleGnuLongLink(ParseTarPath *parseTarPath, bool &isSkip, TarF
         free(parseTarPath->longLink);
         parseTarPath->longLink = nullptr;
     }
-    size_t nameLen = (size_t)tarFileInfo.fileSize;
-    if (nameLen < PATH_MAX_LEN) {
+    size_t nameLen = 0;
+    if (tarFileInfo.fileSize >= 0 && tarFileInfo.fileSize < PATH_MAX_LEN) {
+        nameLen = static_cast<size_t>(tarFileInfo.fileSize);
         parseTarPath->longLink = (char *)malloc((nameLen + 1) * sizeof(char));
     }
     if (parseTarPath->longLink != nullptr) {
@@ -455,8 +482,9 @@ void UnTarFile::HandleGnuLongName(ParseTarPath *parseTarPath, bool &isSkip, TarF
         free(parseTarPath->longName);
         parseTarPath->longName = nullptr;
     }
-    size_t nameLen = (size_t)tarFileInfo.fileSize;
-    if (nameLen < PATH_MAX_LEN) {
+    size_t nameLen = 0;
+    if (tarFileInfo.fileSize >= 0 && tarFileInfo.fileSize < PATH_MAX_LEN) {
+        nameLen = static_cast<size_t>(tarFileInfo.fileSize);
         parseTarPath->longName = (char *)malloc((nameLen + 1) * sizeof(char));
     }
     if (parseTarPath->longName != nullptr) {
@@ -616,17 +644,20 @@ int UnTarFile::ParseTarFile(const char *rootPath, EParseType type)
         }
 
         TarHeader *tarHeader = (TarHeader *)buff;
-        parseTarPath.realName = tarHeader->name;
+        std::string headerName(tarHeader->name, strnlen(tarHeader->name, TarUtil::NAME_LEN));
+        parseTarPath.realName = const_cast<char *>(headerName.c_str());
         if (parseTarPath.longName != nullptr) {
             parseTarPath.realName = parseTarPath.longName;
         }
 
         if (GenRealPath(rootPath, parseTarPath.realName, parseTarPath.fullPath) != 0) {
             LOGE("GenRealPath failed, invalid path in tar entry");
+            parseTarPath.realName = nullptr;
             FreePointer(&parseTarPath);
             return ERR_PARAM;
         }
-        parseTarPath.realLink = tarHeader->linkname;
+        std::string headerLink(tarHeader->linkname, strnlen(tarHeader->linkname, TarUtil::NAME_LEN));
+        parseTarPath.realLink = const_cast<char *>(headerLink.c_str());
         if (parseTarPath.longLink != nullptr) {
             parseTarPath.realLink = parseTarPath.longLink;
         }
@@ -634,9 +665,13 @@ int UnTarFile::ParseTarFile(const char *rootPath, EParseType type)
         CreateDir(const_cast<char *>(rootPath), FILE_MODE);
 
         if (!ProcessTarBlock(buff, type, &parseTarPath, isSkip, isSoftLink)) {
+            parseTarPath.realName = nullptr;
+            parseTarPath.realLink = nullptr;
             FreePointer(&parseTarPath);
             return ret;
         }
+        parseTarPath.realName = nullptr;
+        parseTarPath.realLink = nullptr;
     }
     LOGI("blockCnt overflow");
     FreePointer(&parseTarPath);

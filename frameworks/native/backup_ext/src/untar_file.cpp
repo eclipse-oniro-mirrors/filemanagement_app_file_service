@@ -15,6 +15,10 @@
 
 #include "untar_file.h"
 
+#include <algorithm>
+#include <cstring>
+#include <limits>
+
 #include "b_anony/b_anony.h"
 #include "b_filesystem/b_dir.h"
 #include "directory_ex.h"
@@ -27,33 +31,83 @@ using namespace std;
 const int32_t OCTAL = 8;
 constexpr size_t NSEC_DIGITS = 9;
 constexpr int DECIMAL_RADIX = 10;
+constexpr uint32_t MAX_PAX_BLOCK_SIZE = 64 * 1024;
+constexpr size_t MAX_PAX_LEN_DIGITS = 6;
 
 static void ParsePaxTimeValue(const string &value, off_t &sec, long &nsec)
 {
-    size_t dotPos = value.find('.');
+    string cleanVal = value;
+    if (!cleanVal.empty() && cleanVal.back() == '\n') {
+        cleanVal.pop_back();
+    }
+    size_t dotPos = cleanVal.find('.');
     if (dotPos != string::npos) {
-        sec = std::strtoll(value.substr(0, dotPos).c_str(), nullptr, DECIMAL_RADIX);
-        string nsecStr = value.substr(dotPos + 1);
+        sec = std::strtoll(cleanVal.substr(0, dotPos).c_str(), nullptr, DECIMAL_RADIX);
+        string nsecStr = cleanVal.substr(dotPos + 1);
         nsecStr.resize(NSEC_DIGITS, '0');
         nsec = std::strtol(nsecStr.c_str(), nullptr, DECIMAL_RADIX);
     } else {
-        sec = std::strtoll(value.c_str(), nullptr, DECIMAL_RADIX);
+        sec = std::strtoll(cleanVal.c_str(), nullptr, DECIMAL_RADIX);
         nsec = 0;
     }
 }
 
-static void HandlePaxKvPair(const string &key, const string &value,
-    FileStatInfo &info, string &longName, int &err)
+static bool ParsePaxRecordLen(const string &lenStr, uint32_t &recLen)
+{
+    if (lenStr.empty()) {
+        return false;
+    }
+    uint64_t val = 0;
+    for (char ch : lenStr) {
+        if (ch < '0' || ch > '9') {
+            return false;
+        }
+        val = val * DECIMAL_RADIX + static_cast<uint64_t>(ch - '0');
+        if (val > MAX_PAX_BLOCK_SIZE) {
+            return false;
+        }
+    }
+    if (val == 0) {
+        return false;
+    }
+    recLen = static_cast<uint32_t>(val);
+    return true;
+}
+
+static bool IsAllDigits(const string &str, size_t start, size_t end)
+{
+    if (start >= end || (end - start) > MAX_PAX_LEN_DIGITS) {
+        return false;
+    }
+    for (size_t i = start; i < end; ++i) {
+        if (str[i] < '0' || str[i] > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace {
+struct PaxParseContext {
+    FileStatInfo &info;
+    string longName {};
+};
+
+struct PaxReadContext {
+    FILE *file;
+    string content {};
+    size_t pos = 0;
+};
+} // namespace
+
+static void HandlePaxKvPair(const string &key, const string &value, PaxParseContext &ctx)
 {
     if (key == "path") {
-        longName = value;
-        err = ERR_OK;
+        ctx.longName = value;
     } else if (key == "mtime") {
-        ParsePaxTimeValue(value, info.mtime, info.mtimeNsec);
-        err = ERR_OK;
+        ParsePaxTimeValue(value, ctx.info.mtime, ctx.info.mtimeNsec);
     } else if (key == "atime") {
-        ParsePaxTimeValue(value, info.atime, info.atimeNsec);
-        err = ERR_OK;
+        ParsePaxTimeValue(value, ctx.info.atime, ctx.info.atimeNsec);
     }
 }
 
@@ -77,8 +131,12 @@ static off_t ParseOctalStr(const string &octalStr, size_t destLen)
     }
 
     while (it != octalStr.end() && *it >= '0' && *it <= '7' && destLen > 0) {
+        off_t digit = *it - '0';
+        if (ret > (std::numeric_limits<off_t>::max() - digit) / OCTAL) {
+            return std::numeric_limits<off_t>::max();
+        }
         ret *= OCTAL;
-        ret += *it - '0';
+        ret += digit;
         ++it;
         --destLen;
     }
@@ -109,9 +167,9 @@ static void RTrimNull(std::string &s)
 
 std::tuple<int, ErrFileInfo> UntarFile::ReadLongName(FileStatInfo &info)
 {
-    size_t nameLen = static_cast<size_t>(tarFileSize_);
     int ret = 0;
-    if (nameLen <= BConstants::MAX_PATH_LEN) {
+    if (tarFileSize_ >= 0 && tarFileSize_ <= static_cast<off_t>(BConstants::MAX_PATH_LEN)) {
+        size_t nameLen = static_cast<size_t>(tarFileSize_);
         string tempName("");
         tempName.resize(nameLen);
         size_t read = fread(&(tempName[0]), sizeof(char), nameLen, tarFilePtr_);
@@ -203,7 +261,10 @@ off_t UntarFile::HandleTarBuffer(const string &buff, const string &name, FileSta
     info.mtime = ParseOctalStr(&buff[0] + TMTIME_BASE, MTIME_LEN);
 
     tarFileSize_ = ParseOctalStr(&buff[0] + TSIZE_BASE, TSIZE_LEN);
-    tarFileBlockCnt_ = (tarFileSize_ + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    if (tarFileSize_ < 0) {
+        tarFileSize_ = 0;
+    }
+    tarFileBlockCnt_ = (tarFileSize_ / BLOCK_SIZE) + ((tarFileSize_ % BLOCK_SIZE != 0) ? 1 : 0);
     pos_ = ftello(tarFilePtr_);
 
     string realName = name;
@@ -272,7 +333,11 @@ bool UntarFile::CheckIfTarBlockValid(char *buff, size_t buffLen, TarHeader *head
     // check header
     if (!IsValidTarBlock(*header)) {
         // when split unpack, ftell size is over than file really size [0,READ_BUFF_SIZE]
-        if (ftello(tarFilePtr_) > (tarFileSize_ + READ_BUFF_SIZE) || !IsEmptyBlock(buff)) {
+        off_t curPos = ftello(tarFilePtr_);
+        bool isOverSize = (tarFileSize_ >= 0 &&
+            tarFileSize_ <= std::numeric_limits<off_t>::max() - READ_BUFF_SIZE &&
+            curPos > (tarFileSize_ + READ_BUFF_SIZE));
+        if (isOverSize || !IsEmptyBlock(buff)) {
             HILOGE("Invalid tar file format");
             ret = ERR_FORMAT;
         }
@@ -305,7 +370,8 @@ std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::ParseTarFile(const string &
         if (!isValid) {
             return {ret, fileInfos, errInfos};
         }
-        off_t fileSize = HandleTarBuffer(string(buff, BLOCK_SIZE), header->name, info);
+        string entryName(header->name, strnlen(header->name, TNAME_LEN));
+        off_t fileSize = HandleTarBuffer(string(buff, BLOCK_SIZE), entryName, info);
         auto result = ParseFileByTypeFlag(header->typeFlag, info);
         if ((ret = DealParseTarFileResult(result, fileSize, info.fullPath, fileInfos, errInfos)) != 0) {
             return {ret, fileInfos, errInfos};
@@ -355,7 +421,8 @@ std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::ParseIncrementalTarFile(con
         if (!isValid) {
             return {ret, fileInfos, errFileInfo};
         }
-        off_t fileSize = HandleTarBuffer(string(buff, BLOCK_SIZE), header->name, info);
+        string entryName(header->name, strnlen(header->name, TNAME_LEN));
+        off_t fileSize = HandleTarBuffer(string(buff, BLOCK_SIZE), entryName, info);
         auto result = ParseIncrementalFileByTypeFlag(header->typeFlag, info);
         ret = DealIncreParseTarFileResult(result, fileSize, info.fullPath, fileInfos, errFileInfo);
         if (ret != 0) {
@@ -629,22 +696,25 @@ ErrFileInfo UntarFile::ParseRegularFile(FileStatInfo &info)
 
 bool UntarFile::UnTarFileInner(FILE *destFile)
 {
-    if (tarFilePtr_ == nullptr || destFile == nullptr) {
-        HILOGE("tarFilePtr_ or destFile is nullptr");
+    if (tarFilePtr_ == nullptr || destFile == nullptr || tarFileSize_ < 0) {
+        HILOGE("tarFilePtr_ or destFile is nullptr or tarFileSize_ invalid");
         return false;
     }
     string destStr("");
     destStr.resize(READ_BUFF_SIZE);
-    size_t remainSize = static_cast<size_t>(tarFileSize_);
+    off_t remainSize = tarFileSize_;
     size_t readBuffSize = READ_BUFF_SIZE;
     size_t writeSize = READ_BUFF_SIZE;
     while (remainSize > 0 && writeSize > 0) {
-        if (remainSize < READ_BUFF_SIZE) {
-            readBuffSize = remainSize;
-        }
+        readBuffSize = (remainSize < READ_BUFF_SIZE) ? static_cast<size_t>(remainSize) :
+            static_cast<size_t>(READ_BUFF_SIZE);
         auto readSize = fread(&destStr[0], sizeof(char), readBuffSize, tarFilePtr_);
         if (readSize == 0 && readBuffSize > 0) {
             HILOGE("Failed to fread");
+            return false;
+        }
+        if (readSize > readBuffSize) {
+            HILOGE("Invalid fread size");
             return false;
         }
         if (readSize != readBuffSize) {
@@ -654,9 +724,13 @@ bool UntarFile::UnTarFileInner(FILE *destFile)
         size_t fwriteSize = 0;
         do {
             fwriteSize = fwrite(&destStr[writeSize], sizeof(char), readBuffSize - writeSize, destFile);
+            if (fwriteSize > readBuffSize - writeSize) {
+                HILOGE("Invalid fwrite size");
+                return false;
+            }
             writeSize += fwriteSize;
         } while (writeSize < readBuffSize && fwriteSize > 0);
-        remainSize -= writeSize;
+        remainSize -= static_cast<off_t>(writeSize);
     }
     if (remainSize > 0) {
         return false;
@@ -769,9 +843,146 @@ FILE *UntarFile::CreateFile(string &filePath)
     return f;
 }
 
+static bool ParsePaxRecordPrefix(const string &content, size_t pos, size_t lenEnd,
+    uint32_t &recLen, size_t &prefixAndSpaceLen)
+{
+    string pathLen = content.substr(pos, lenEnd - pos);
+    if (!ParsePaxRecordLen(pathLen, recLen)) {
+        HILOGE("Invalid pax record length prefix.");
+        return false;
+    }
+    prefixAndSpaceLen = lenEnd - pos + 1;
+    if (recLen <= prefixAndSpaceLen) {
+        HILOGE("Invalid pax record length %{public}u, prefixAndSpaceLen %{public}zu.",
+            recLen, prefixAndSpaceLen);
+        return false;
+    }
+    return true;
+}
+
+static bool HandlePaxRecord(const string &content, size_t valuePos, size_t valueLen,
+    PaxParseContext &ctx)
+{
+    if (valuePos > content.size() || valueLen > content.size() - valuePos) {
+        return false;
+    }
+    string kvPair = content.substr(valuePos, valueLen);
+    if (kvPair.empty() || kvPair.back() != '\n') {
+        HILOGE("Invalid pax record: missing trailing newline.");
+        return false;
+    }
+    size_t eqPos = kvPair.find('=');
+    if (eqPos == string::npos || eqPos == 0) {
+        HILOGE("Invalid pax record: missing key=value.");
+        return false;
+    }
+    string key = kvPair.substr(0, eqPos);
+    string value = kvPair.substr(eqPos + 1);
+    HandlePaxKvPair(key, value, ctx);
+    return true;
+}
+
+static bool ParseSingleBlockPax(const string &content, PaxParseContext &ctx, uint32_t &recLen, uint32_t &allLen)
+{
+    size_t pos = 0;
+    while (pos < BLOCK_SIZE) {
+        if (content[pos] == '\0') {
+            break;
+        }
+        size_t lenEnd = content.find(' ', pos);
+        if (lenEnd == string::npos) {
+            if (!IsAllDigits(content, pos, BLOCK_SIZE)) {
+                HILOGE("Invalid pax block: missing space delimiter.");
+                return false;
+            }
+            allLen = BLOCK_SIZE + BLOCK_SIZE;
+            return true;
+        }
+        size_t prefixAndSpaceLen = 0;
+        if (!ParsePaxRecordPrefix(content, pos, lenEnd, recLen, prefixAndSpaceLen)) {
+            return false;
+        }
+        allLen = static_cast<uint32_t>(pos) + recLen;
+        if (allLen > BLOCK_SIZE) {
+            return true;
+        }
+        if (!HandlePaxRecord(content, lenEnd + 1, recLen - prefixAndSpaceLen, ctx)) {
+            return false;
+        }
+        pos += recLen;
+    }
+    return pos > 0;
+}
+
+static bool InitPaxContent(uint32_t allLen, PaxReadContext &reader)
+{
+    off_t curPos = ftello(reader.file);
+    if (curPos < static_cast<off_t>(BLOCK_SIZE)) {
+        HILOGE("ftello failed");
+        return false;
+    }
+    if (fseeko(reader.file, curPos - static_cast<off_t>(BLOCK_SIZE), SEEK_SET) != 0) {
+        HILOGE("fseeko failed");
+        return false;
+    }
+    uint32_t blockCnt = (allLen + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    size_t curSize = static_cast<size_t>(blockCnt) * BLOCK_SIZE;
+    reader.content.assign(curSize, '\0');
+    auto readCnt = fread(&reader.content[0], 1, curSize, reader.file);
+    if (readCnt < curSize) {
+        HILOGE("Parsing tar file completed, read data count is less then block size.");
+        return false;
+    }
+    return true;
+}
+
+static bool TryReadNextPaxBlock(PaxReadContext &reader)
+{
+    size_t curSize = reader.content.size();
+    if (curSize + BLOCK_SIZE > MAX_PAX_BLOCK_SIZE) {
+        return false;
+    }
+    reader.content.resize(curSize + BLOCK_SIZE, '\0');
+    if (fread(&reader.content[curSize], 1, BLOCK_SIZE, reader.file) < BLOCK_SIZE) {
+        return false;
+    }
+    return true;
+}
+
+static bool ExpandPaxContent(PaxReadContext &reader, size_t neededEnd)
+{
+    if (neededEnd > MAX_PAX_BLOCK_SIZE) {
+        return false;
+    }
+    size_t curSize = reader.content.size();
+    size_t extraBytes = ((neededEnd + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE - curSize;
+    reader.content.resize(curSize + extraBytes, '\0');
+    if (fread(&reader.content[curSize], 1, extraBytes, reader.file) < extraBytes) {
+        return false;
+    }
+    return true;
+}
+
+static bool ParseExpandedPaxRecord(PaxReadContext &reader, size_t lenEnd, PaxParseContext &ctx)
+{
+    uint32_t curRecLen = 0;
+    size_t prefixAndSpaceLen = 0;
+    if (!ParsePaxRecordPrefix(reader.content, reader.pos, lenEnd, curRecLen, prefixAndSpaceLen)) {
+        return false;
+    }
+    if (curRecLen > reader.content.size() - reader.pos &&
+        !ExpandPaxContent(reader, reader.pos + curRecLen)) {
+        return false;
+    }
+    if (!HandlePaxRecord(reader.content, lenEnd + 1, curRecLen - prefixAndSpaceLen, ctx)) {
+        return false;
+    }
+    reader.pos += curRecLen;
+    return true;
+}
+
 std::tuple<int, std::string> UntarFile::ParsePaxBlock(FileStatInfo &info)
 {
-    int err = DEFAULT_ERR;
     char block[BLOCK_SIZE] = {0};
     if (tarFilePtr_ == nullptr) {
         HILOGE("tarFilePtr_ is null");
@@ -780,42 +991,20 @@ std::tuple<int, std::string> UntarFile::ParsePaxBlock(FileStatInfo &info)
     auto readCnt = fread(block, 1, BLOCK_SIZE, tarFilePtr_);
     if (readCnt < BLOCK_SIZE) {
         HILOGE("Parsing tar file completed, read data count is less then block size.");
-        return {err, ""};
+        return {DEFAULT_ERR, ""};
     }
     string content(block, BLOCK_SIZE);
-    string longName = "";
-    size_t pos = 0;
+    PaxParseContext ctx {info};
     uint32_t recLen = 0;
     uint32_t allLen = 0;
-    bool isLongName = false;
-    while (pos < BLOCK_SIZE) {
-        size_t lenEnd = content.find(' ', pos);
-        if (lenEnd == string::npos) {
-            err = ERR_OK;
-            break;
-        }
-        string pathLen = content.substr(pos, lenEnd - pos);
-        recLen = static_cast<uint32_t>(std::atoi(pathLen.c_str()));
-        allLen = recLen + OTHER_HEADER;
-        if (allLen > BLOCK_SIZE) {
-            isLongName = true;
-            break;
-        }
-        string kvPair = content.substr(lenEnd + 1, recLen - (lenEnd - pos + 1));
-        size_t eqPos = kvPair.find('=');
-        if (eqPos == string::npos) {
-            break;
-        }
-        string key = kvPair.substr(0, eqPos);
-        string value = kvPair.substr(eqPos + 1);
-        HandlePaxKvPair(key, value, info, longName, err);
-        pos += recLen;
+    if (!ParseSingleBlockPax(content, ctx, recLen, allLen)) {
+        return {DEFAULT_ERR, ""};
     }
-    if (isLongName) {
+    if (allLen > BLOCK_SIZE) {
         HILOGI("is long name");
         return GetLongName(recLen, allLen, info);
     }
-    return {err, longName};
+    return {ERR_OK, ctx.longName};
 }
 
 void UntarFile::CheckLongName(std::string longName, FileStatInfo &info)
@@ -826,54 +1015,41 @@ void UntarFile::CheckLongName(std::string longName, FileStatInfo &info)
     }
 }
 
+static bool ParseNextPaxRecord(PaxReadContext &reader, PaxParseContext &ctx)
+{
+    size_t lenEnd = reader.content.find(' ', reader.pos);
+    if (lenEnd == string::npos) {
+        return IsAllDigits(reader.content, reader.pos, reader.content.size()) &&
+            TryReadNextPaxBlock(reader);
+    }
+    return ParseExpandedPaxRecord(reader, lenEnd, ctx);
+}
+
+static bool ParseAllPaxRecords(PaxReadContext &reader, PaxParseContext &ctx)
+{
+    while (reader.pos < reader.content.size() && reader.content[reader.pos] != '\0') {
+        if (!ParseNextPaxRecord(reader, ctx)) {
+            return false;
+        }
+    }
+    return reader.pos > 0;
+}
+
 std::tuple<int, std::string> UntarFile::GetLongName(uint32_t recLen, uint32_t allLen, FileStatInfo &info)
 {
-    int err = DEFAULT_ERR;
-    off_t curPos = ftello(tarFilePtr_);
-    if (curPos == -1) {
-        HILOGE("ftello failed");
-        return {err, ""};
+    (void)recLen;
+    if (allLen == 0 || allLen > MAX_PAX_BLOCK_SIZE) {
+        HILOGE("Invalid pax total length %{public}u", allLen);
+        return {DEFAULT_ERR, ""};
     }
-    if (fseeko(tarFilePtr_, curPos - BLOCK_SIZE, SEEK_SET) != 0) {
-        HILOGE("fseeko failed");
-        return {err, ""};
+    PaxReadContext reader {tarFilePtr_};
+    if (!InitPaxContent(allLen, reader)) {
+        return {DEFAULT_ERR, ""};
     }
-    double result = static_cast<double>(allLen) / BLOCK_SIZE;
-    auto ret = static_cast<uint32_t>(std::ceil(result));
-    auto curSize = ret * BLOCK_SIZE;
-    char *block = new char[curSize];
-    if (memset_s(block, curSize, 0, curSize) != EOK) {
-        delete[] block;
-        return {err, ""};
+    PaxParseContext ctx {info};
+    if (!ParseAllPaxRecords(reader, ctx)) {
+        return {DEFAULT_ERR, ""};
     }
-    auto readCnt = fread(block, 1, curSize, tarFilePtr_);
-    if (readCnt < curSize) {
-        HILOGE("Parsing tar file completed, read data count is less then block size.");
-        delete[] block;
-        return {err, ""};
-    }
-    string content(block, curSize);
-    string longName = "";
-    size_t pos = 0;
-    while (pos < curSize) {
-        size_t lenEnd = content.find(' ', pos);
-        if (lenEnd == string::npos) {
-            err = ERR_OK;
-            break;
-        }
-        string pathLen = content.substr(pos, lenEnd - pos);
-        size_t recLen = static_cast<size_t>(std::atoi(pathLen.c_str()));
-        string KvPair = content.substr(lenEnd + 1, recLen - (lenEnd - pos + 1));
-        size_t eqPos = KvPair.find('=');
-        if (eqPos == string::npos) {
-            break;
-        }
-        string key = KvPair.substr(0, eqPos);
-        string value = KvPair.substr(eqPos + 1);
-        HandlePaxKvPair(key, value, info, longName, err);
-        pos += recLen;
-    }
-    delete[] block;
-    return {err, longName};
+    return {ERR_OK, ctx.longName};
 }
 } // namespace OHOS::FileManagement::Backup
