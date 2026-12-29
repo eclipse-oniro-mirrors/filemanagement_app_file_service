@@ -386,7 +386,7 @@ void SvcSessionManager::UpdateDfxInfo(const std::string &bundleName, uint64_t un
         return;
     }
     DfxInfo info;
-    info.uniqId = uniqId;
+    info.uniqId = static_cast<int64_t>(uniqId);
     info.extConnectSpend = backupConnection->GetConnectSpan();
     info.bundleName = bundleName;
     {

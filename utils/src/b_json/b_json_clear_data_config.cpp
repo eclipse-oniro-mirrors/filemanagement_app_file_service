@@ -18,9 +18,12 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/types.h>
+#include <filesystem>
 #include <fstream>
+#include <vector>
 #include "unique_fd.h"
 #include "filemgmt_libhilog.h"
+#include "b_error/b_excep_utils.h"
 #include "b_process/b_userid.h"
 #include "b_resources/b_constants.h"
 
@@ -53,14 +56,20 @@ BJsonClearDataConfig::BJsonClearDataConfig()
 
 void BJsonClearDataConfig::CreateConfigFileIfNotExist(const string &filePath)
 {
-    if (access(filePath.c_str(), F_OK) == 0) {
-        HILOGI("file exist filePath:%{public}s", filePath.c_str());
+    std::error_code ec;
+    string normalizedPath = std::filesystem::weakly_canonical(filePath, ec).string();
+    if (ec || normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
         return;
     }
-    HILOGI("Failed to access filePath :%{public}s", filePath.c_str());
-    UniqueFd fd(open(filePath.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR));
+    if (access(normalizedPath.c_str(), F_OK) == 0) {
+        HILOGI("file exist filePath:%{private}s", normalizedPath.c_str());
+        return;
+    }
+    HILOGI("Failed to access filePath :%{private}s", normalizedPath.c_str());
+    UniqueFd fd(open(normalizedPath.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR));
     if (fd < 0) {
-        HILOGE("Failed to creat filePath :%{public}s", filePath.c_str());
+        HILOGE("Failed to creat filePath :%{private}s", normalizedPath.c_str());
         return;
     }
     cJSON *jsonObjectDis = cJSON_CreateObject();
@@ -82,7 +91,7 @@ void BJsonClearDataConfig::CreateConfigFileIfNotExist(const string &filePath)
         cJSON_Delete(jsonObjectDis);
         return;
     }
-    ofstream outFile(filePath);
+    ofstream outFile(normalizedPath);
     if (!outFile.is_open()) {
         HILOGE("open json failed");
         cJSON_free(newStr);
@@ -93,12 +102,17 @@ void BJsonClearDataConfig::CreateConfigFileIfNotExist(const string &filePath)
     outFile.close();
     cJSON_free(newStr);
     cJSON_Delete(jsonObjectDis);
-    HILOGI("Creat filePath ok :%{public}s", filePath.c_str());
+    HILOGI("Creat filePath ok :%{private}s", normalizedPath.c_str());
 }
 
 static cJSON* ReadClearConfigToCjson(const string &filePath)
 {
-    ifstream inFile(filePath);
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        return nullptr;
+    }
+    ifstream inFile(normalizedPath);
     if (!inFile.is_open()) {
         HILOGE("open json failed");
         return nullptr;
@@ -231,7 +245,14 @@ bool BJsonClearDataConfig::DeleteClearBundleRecord(const string& bundleName)
         cJSON_Delete(jsonObjectDis);
         return false;
     }
-    ofstream output(filePath);
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        cJSON_free(newStr);
+        cJSON_Delete(jsonObjectDis);
+        return false;
+    }
+    ofstream output(normalizedPath);
     if (!output.is_open()) {
         HILOGE("open json failed");
         cJSON_free(newStr);
@@ -282,7 +303,12 @@ bool BJsonClearDataConfig::DeleteConfigFile()
         HILOGI("Clear data config file is not exist");
         return true;
     }
-    if (remove(filePath.c_str()) != 0) {
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        return false;
+    }
+    if (remove(normalizedPath.c_str()) != 0) {
         HILOGE("Delete ClearDataConfigFile failed");
         return false;
     }
@@ -319,7 +345,14 @@ bool BJsonClearDataConfig::WriteClearBundleRecord(const string& bundleName, cons
         cJSON_Delete(jsonObjectDis);
         return false;
     }
-    ofstream outFile(filePath);
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        cJSON_free(newStr);
+        cJSON_Delete(jsonObjectDis);
+        return false;
+    }
+    ofstream outFile(normalizedPath);
     if (!outFile.is_open()) {
         HILOGE("open json failed");
         cJSON_free(newStr);

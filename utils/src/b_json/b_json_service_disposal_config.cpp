@@ -16,7 +16,10 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/types.h>
+#include <filesystem>
+#include <vector>
 #include "unique_fd.h"
+#include "b_error/b_excep_utils.h"
 #include "b_json/b_json_service_disposal_config.h"
 #include "b_process/b_userid.h"
 #include "b_resources/b_constants.h"
@@ -50,14 +53,20 @@ BJsonDisposalConfig::BJsonDisposalConfig()
 
 void BJsonDisposalConfig::CreateConfigFileIfNotExist(const string &filePath)
 {
-    if (access(filePath.c_str(), F_OK) == 0) {
-        HILOGI("file exist filePath:%{public}s", filePath.c_str());
+    std::error_code ec;
+    string normalizedPath = std::filesystem::weakly_canonical(filePath, ec).string();
+    if (ec || normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
         return;
     }
-    HILOGI("Failed to access filePath :%{public}s", filePath.c_str());
-    UniqueFd fd(open(filePath.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR));
+    if (access(normalizedPath.c_str(), F_OK) == 0) {
+        HILOGI("file exist filePath:%{private}s", normalizedPath.c_str());
+        return;
+    }
+    HILOGI("Failed to access filePath :%{private}s", normalizedPath.c_str());
+    UniqueFd fd(open(normalizedPath.c_str(), O_RDWR | O_CREAT, S_IRUSR | S_IWUSR));
     if (fd < 0) {
-        HILOGE("Failed to creat filePath :%{public}s", filePath.c_str());
+        HILOGE("Failed to creat filePath :%{private}s", normalizedPath.c_str());
         return;
     }
     cJSON *jsonObjectDis = cJSON_CreateObject();
@@ -79,7 +88,7 @@ void BJsonDisposalConfig::CreateConfigFileIfNotExist(const string &filePath)
         cJSON_Delete(jsonObjectDis);
         return;
     }
-    ofstream outFile(filePath);
+    ofstream outFile(normalizedPath);
     if (!outFile.is_open()) {
         HILOGE("open json failed");
         cJSON_free(newStr);
@@ -90,7 +99,7 @@ void BJsonDisposalConfig::CreateConfigFileIfNotExist(const string &filePath)
     outFile.close();
     cJSON_free(newStr);
     cJSON_Delete(jsonObjectDis);
-    HILOGI("Creat filePath ok :%{public}s", filePath.c_str());
+    HILOGI("Creat filePath ok :%{private}s", normalizedPath.c_str());
 }
 
 bool BJsonDisposalConfig::AppendIntoDisposalConfigFile(const string& bundleName)
@@ -101,14 +110,17 @@ bool BJsonDisposalConfig::AppendIntoDisposalConfigFile(const string& bundleName)
 
 bool BJsonDisposalConfig::AppendIntoDisposalConfigFile(const string& bundleName, const string& filePath)
 {
-    ifstream inFile(filePath);
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        return false;
+    }
+    ifstream inFile(normalizedPath);
     if (!inFile.is_open()) {
         HILOGE("open json failed");
         return false;
     }
     string jsonString((istreambuf_iterator<char>(inFile)), istreambuf_iterator<char>());
-    inFile.close();
-
     cJSON *jsonObjectDis = cJSON_Parse(jsonString.c_str());
     if (jsonObjectDis == nullptr) {
         HILOGE("parse json failed");
@@ -155,7 +167,8 @@ bool BJsonDisposalConfig::DeleteFromDisposalConfigFile(const string& bundleName)
 {
     lock_guard<mutex> autoLock(fileMutex_);
     string filePath = GetBackupHomePath(userId_.load()) + CONFIG_NAME;
-    ifstream input(filePath);
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    ifstream input(normalizedPath);
     if (!input.is_open()) {
         HILOGE("open json failed");
         return false;
@@ -190,7 +203,7 @@ bool BJsonDisposalConfig::DeleteFromDisposalConfigFile(const string& bundleName)
         cJSON_Delete(jsonObjectDis);
         return false;
     }
-    ofstream output(filePath);
+    ofstream output(normalizedPath);
     if (!output.is_open()) {
         HILOGE("open json failed");
         cJSON_free(newStr);
@@ -209,7 +222,12 @@ bool BJsonDisposalConfig::IfBundleNameInDisposalConfigFile(const string& bundleN
 {
     lock_guard<mutex> autoLock(fileMutex_);
     string filePath = GetBackupHomePath(userId_.load()) + CONFIG_NAME;
-    ifstream inFile(filePath);
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        return false;
+    }
+    ifstream inFile(normalizedPath);
     if (!inFile.is_open()) {
         HILOGE("open json failed");
         return false;
@@ -253,8 +271,13 @@ vector<string> BJsonDisposalConfig::GetBundleNameFromConfigFile()
 {
     lock_guard<mutex> autoLock(fileMutex_);
     string filePath = GetBackupHomePath(userId_.load()) + CONFIG_NAME;
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        return {};
+    }
     vector<string> bundleNameList;
-    ifstream inFile(filePath);
+    ifstream inFile(normalizedPath);
     if (!inFile.is_open()) {
         HILOGE("open json failed");
         return {};
@@ -293,7 +316,12 @@ bool BJsonDisposalConfig::DeleteConfigFile()
         HILOGI("Disposal config file is not exist");
         return true;
     }
-    if (remove(filePath.c_str()) != 0) {
+    string normalizedPath = BExcepUltils::Canonicalize(filePath);
+    if (normalizedPath.empty()) {
+        HILOGE("Invalid filePath :%{private}s", filePath.c_str());
+        return false;
+    }
+    if (remove(normalizedPath.c_str()) != 0) {
         HILOGE("Delete DisposalConfigFile failed");
         return false;
     }
