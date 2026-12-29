@@ -112,6 +112,7 @@ public:
     public:
         std::condition_variable proxyConVar_;
         std::atomic<bool> isLoadSuccess_ = {false};
+        std::atomic<bool> isLoadFinished_ = {false};
     };
 
 private:
@@ -125,7 +126,7 @@ private:
     std::atomic<bool> isLoaded_ = {false};
     sptr<ILocalAbilityManager> proxy_;
     OHOS::ThreadPool threadPool_;
-    std::atomic<int> reloadNum_ = 0;
+    std::atomic<int> loadAttemptNum_ = 0; // 已发起的加载尝试次数
     std::string extension_;
     std::string bundleName_;
     int32_t saId_ = BConstants::BACKUP_DEFAULT_SA_ID;

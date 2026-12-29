@@ -2057,19 +2057,21 @@ void Service::SleepForDelayTime(const std::string &bundleName)
 ErrCode Service::GetMigrateUidGid(const std::string &destPath, const std::string &bundleName, int32_t userId,
     uid_t &uid, gid_t &gid)
 {
-    if (destPath.find(BConstants::MIGRATE_ANCO_DATA_PATH) != std::string::npos) {
-        if (!BDir::IsFilePathValid(destPath)) {
-            HILOGE("path is forbidden, path : %{public}s", GetAnonyPath(destPath).c_str());
-            return BError(BError::Codes::SA_INVAL_ARG);
-        }
-        uid = BConstants::SYSTEM_UID_GID;
-        gid = BConstants::SYSTEM_UID_GID;
-    } else {
-        if (!BundleMgrAdapter::GetUidGidForBundleName(bundleName, userId, uid, gid)) {
-            HILOGE("GetMigrateUidGid failed: GetUidGidForBundleName failed, bundleName=%{public}s",
-                bundleName.c_str());
-            return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed").GetCode();
-        }
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (!enhanceService) {
+        HILOGE("enhance service is not loaded");
+        return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
+    }
+    bool usePathUidGid = false;
+    ErrCode ret = enhanceService->GetMigrateUidGidByPath(destPath, uid, gid, usePathUidGid);
+    if (ret != ERR_OK) {
+        HILOGE("GetMigrateUidGidByPath failed, bundleName=%{public}s, ret=%{public}d", bundleName.c_str(), ret);
+        return ret;
+    }
+    if (!usePathUidGid && !BundleMgrAdapter::GetUidGidForBundleName(bundleName, userId, uid, gid)) {
+        HILOGE("GetMigrateUidGid failed: GetUidGidForBundleName failed, bundleName=%{public}s",
+            bundleName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed").GetCode();
     }
     HILOGI("GetMigrateUidGid success: bundleName=%{public}s, uid=%{public}d, gid=%{public}d,",
         bundleName.c_str(), uid, gid);
@@ -2160,8 +2162,15 @@ ErrCode Service::MigrateFilePrecheck(const std::string &bundleName, const BPathI
         HILOGE("verify caller failed, bundleName:%{public}s", bundleName.c_str());
         return ret;
     }
-    if (!VerifyDataClone()) {
-        HILOGE("VerifyDataClone failed, bundleName:%{public}s", bundleName.c_str());
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (enhanceService == nullptr) {
+        HILOGE("enhance service is not loaded, bundleName:%{public}s", bundleName.c_str());
+        return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
+    }
+    std::string callerName = GetCallerName();
+    if (!enhanceService->CheckFileMigratePermission(BConstants::MIGRATE_FILE_VERIFY_TAG, callerName)) {
+        HILOGE("CheckFileMigratePermission failed, tag:%{public}s, caller:%{public}s",
+            BConstants::MIGRATE_FILE_VERIFY_TAG.c_str(), callerName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
     }
     MigrateFileParam moveParam;
@@ -2278,8 +2287,15 @@ ErrCode Service::GetApkFileHandle(const std::string &path, const std::string &fi
         HILOGE("verify caller failed, path:%{public}s", GetAnonyPath(path).c_str());
         return ret;
     }
-    if (!VerifyDataClone()) {
-        HILOGE("VerifyDataClone failed, path:%{public}s", GetAnonyPath(path).c_str());
+    auto enhanceService = EnhanceServiceManager::GetInstance().GetServiceInstance();
+    if (enhanceService == nullptr) {
+        HILOGE("enhance service is not loaded, path:%{public}s", GetAnonyPath(path).c_str());
+        return BError(BError::Codes::SA_ENHANCE_SERVICE_UNAVAILABLE, "enhance service is not loaded").GetCode();
+    }
+    std::string callerName = GetCallerName();
+    if (!enhanceService->CheckFileMigratePermission(BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG, callerName)) {
+        HILOGE("CheckFileMigratePermission failed, tag:%{public}s, caller:%{public}s",
+            BConstants::GET_APK_FILE_HANDLE_VERIFY_TAG.c_str(), callerName.c_str());
         return BError(BError::Codes::SA_REFUSED_ACT);
     }
     std::string filePath = path + "/" + fileName;
@@ -2292,14 +2308,13 @@ ErrCode Service::GetApkFileHandle(const std::string &path, const std::string &fi
         HILOGE("GetApkFileHandle failed: session is empty");
         return BError(BError::Codes::SA_INVAL_ARG);
     }
-    const std::string CLONE_BUNDLE_NAME = "com.huawei.hmos.dataclone";
     int32_t userId = session_->GetSessionUserId();
     uid_t uid = UINT32_MAX;
     gid_t gid = UINT32_MAX;
-    if (!BundleMgrAdapter::GetUidGidForBundleName(CLONE_BUNDLE_NAME, userId, uid, gid)) {
-        HILOGE("GetApkFileHandle failed: GetUidGidForBundleName failed for clone bundle, bundleName=%{public}s",
-            CLONE_BUNDLE_NAME.c_str());
-        return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed for clone bundle").GetCode();
+    if (!BundleMgrAdapter::GetUidGidForBundleName(callerName, userId, uid, gid)) {
+        HILOGE("GetApkFileHandle failed: GetUidGidForBundleName failed for caller bundle, bundleName=%{public}s",
+            callerName.c_str());
+        return BError(BError::Codes::SA_INVAL_ARG, "GetUidGidForBundleName failed for caller bundle").GetCode();
     }
 
     return DoEnhanceOpen(filePath, uid, gid, fd);

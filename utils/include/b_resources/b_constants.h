@@ -211,7 +211,7 @@ static inline std::string BUNDLE_FILE_MANAGER = ".filemanager";
 static inline std::string BUNDLE_MEDIAL_DATA = "com.ohos.medialibrary.medialibrarydata";
 // SA Ext
 constexpr int BACKUP_DEFAULT_SA_ID = -1;
-constexpr int BACKUP_SA_RELOAD_MAX = 2;
+constexpr int BACKUP_SA_LOAD_MAX_ATTEMPTS = 2; // SA扩展最大加载尝试次数（首次+重试一次）
 static inline std::string EXTENSION_BACKUP = "backup";
 static inline std::string EXTENSION_RESTORE = "restore";
 // 路径校验
@@ -341,7 +341,7 @@ static inline std::vector<std::string_view> DEFAULT_VERSION_NAMES_VEC = {
     DEFAULT_VERSION_NAME,         DEFAULT_VERSION_NAME_CLONE, DEFAULT_VERSION_NAME_CLONE_2,
     DEFAULT_VERSION_NAME_CLONE_3, DEFAULT_VERSION_NAME_PC,    DEFAULT_VERSION_NAME_CLOUD,
 };
-static inline std::string BACKUP_VERSION = R"({"backupVersion" : "26.1"})";
+static inline std::string BACKUP_VERSION = R"({"backupVersion" : "26.2"})";
 
 // 应用默认备份的目录，其均为相对根路径的路径。为避免模糊匹配，务必以斜线为结尾。
 static inline std::array<std::string_view, PATHES_TO_BACKUP_SIZE> PATHES_TO_BACKUP = {
@@ -397,10 +397,9 @@ constexpr int GC_MAX_WAIT_TIME_S = 200;
 
 static inline std::string BUNDLE_DATA_CLONE = ".dataclone";
 
-// 迁移文件路径标识
-static inline std::string MIGRATE_ANCO_INSTALL_PATH = "app_clone_install";
-static inline std::string MIGRATE_ANCO_DATA_PATH = "anco_hmos_data";
-constexpr int32_t SYSTEM_UID_GID = 1000;
+// 调用方白名单校验 tag
+static inline std::string MIGRATE_FILE_VERIFY_TAG = "migrateFile";
+static inline std::string GET_APK_FILE_HANDLE_VERIFY_TAG = "getApkFileHandle";
 
 //FdSan
 const uint64_t FDSAN_EXT_TAG = 0xD004303;

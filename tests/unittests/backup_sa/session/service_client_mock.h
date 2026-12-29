@@ -23,10 +23,7 @@ namespace OHOS::FileManagement::Backup {
 class ServiceClientMock : public ServiceClient {
  
 public:
-    MOCK_METHOD0(GetServiceProxyPointer, bool());
     MOCK_METHOD0(GetInstance, sptr<IService>());
-    MOCK_METHOD0(InvaildInstance, sptr<IService>());
-    MOCK_METHOD0(InvaildInstance, void());
     MOCK_METHOD0(Start, ErrCode());
 };
 } // End of namespace OHOS::FileManagement::Backup

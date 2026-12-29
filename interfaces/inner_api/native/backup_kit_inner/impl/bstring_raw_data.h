@@ -17,7 +17,8 @@
 #define OHOS_FILEMGMT_BACKUP_BSTRING_RAW_DATA_H
 
 #include <errno.h>
-#include <sstream>
+#include <string>
+#include "securec.h"
 
 namespace OHOS::FileManagement::Backup {
 
@@ -32,15 +33,14 @@ struct BStringRawData {
         if (in.length() > MAX_IPC_STRING_SIZE) {
             return EINVAL;
         }
-        std::stringstream ss;
         uint32_t length = in.length();
-        if (!ss.write(reinterpret_cast<const char *>(&length), sizeof(length)).good()) {
+        serializedData.resize(sizeof(length) + length);
+        if (memcpy_s(serializedData.data(), serializedData.size(), &length, sizeof(length)) != 0) {
             return EINVAL;
         }
-        if (!ss.write(in.c_str(), length).good()) {
+        if (length > 0 && memcpy_s(serializedData.data() + sizeof(length), length, in.data(), length) != 0) {
             return EINVAL;
         }
-        serializedData = ss.str();
         data = reinterpret_cast<const void *>(serializedData.data());
         size = serializedData.length();
         return 0;
@@ -48,32 +48,27 @@ struct BStringRawData {
 
     int32_t Unmarshalling(std::string &out) const
     {
-        std::stringstream ss;
-        ss.write(reinterpret_cast<const char *>(data), size);
+        constexpr uint32_t headerLen = sizeof(uint32_t);
+        if (data == nullptr || size < headerLen || size > MAX_IPC_STRING_SIZE + headerLen) {
+            return EINVAL;
+        }
         uint32_t length = 0;
-        ss.read(reinterpret_cast<char *>(&length), sizeof(length));
-        if (ss.gcount() != sizeof(uint32_t)) {
+        if (memcpy_s(&length, headerLen, data, headerLen) != 0) {
             return EINVAL;
         }
-        if (length <= 0 || length > size || length > MAX_IPC_STRING_SIZE) {
+        if (length == 0 || length > MAX_IPC_STRING_SIZE || length + headerLen != size) {
             return EINVAL;
         }
-        out.resize(length);
-        ss.read(&out[0], length);
-        if (ss.gcount() != length) {
-            return EINVAL;
-        }
+        out.assign(static_cast<const char *>(data) + headerLen, length);
         return 0;
     }
 
     int32_t RawDataCpy(const void *readdata)
     {
-        if (readdata == nullptr || size == 0) {
+        if (readdata == nullptr || size == 0 || size > MAX_IPC_STRING_SIZE + sizeof(uint32_t)) {
             return EINVAL;
         }
-        std::stringstream ss;
-        ss.write(reinterpret_cast<const char *>(readdata), size);
-        serializedData = ss.str();
+        serializedData.assign(static_cast<const char *>(readdata), size);
         data = reinterpret_cast<const void *>(serializedData.data());
         return 0;
     }

@@ -146,6 +146,7 @@ UntarFile &UntarFile::GetInstance()
 std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::UnPacket(
     const std::string &tarFile, const std::string &rootPath)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     tarFilePtr_ = fopen(tarFile.c_str(), "rb");
     if (tarFilePtr_ == nullptr) {
         HILOGE("Failed to open tar file %{public}s, err = %{public}d", tarFile.c_str(), errno);
@@ -166,6 +167,7 @@ std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::UnPacket(
 std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::IncrementalUnPacket(
     const string &tarFile, const string &rootPath, const unordered_map<string, struct ReportFileInfo> &includes)
 {
+    std::lock_guard<std::mutex> lock(mutex_);
     includes_ = includes;
     UniqueFd fd(open(tarFile.c_str(), O_RDONLY | O_UNCACHE));
     if (fd < 0) {

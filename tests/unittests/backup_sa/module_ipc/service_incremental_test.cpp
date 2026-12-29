@@ -1123,6 +1123,110 @@ HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetAppLocalListAndDoIncr
 }
 
 /**
+ * @tc.number: SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0100
+ * @tc.name: SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0100
+ * @tc.desc: 测试 GetAppLocalListAndDoIncrementalBackup 对非法 rawdata 尺寸的早检分支（finding488 安全修复）
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: finding488
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0100, TestSize.Level1)
+{
+    GTEST_LOG_(INFO)
+        << "ServiceIncrementalTest-begin SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0100";
+    try {
+        // 分支1：size == 0 → DeserializeCompatDirs 早检直接返回空集合，服务仍返回 OK
+        BStringRawData emptyRD;
+        EXPECT_CALL(*srvMock, GetUserIdDefault()).WillOnce(Return(0));
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, SetCompatibleDirs(_, _)).WillOnce(Return());
+        auto getFdTaskStarted = std::make_shared<std::promise<void>>();
+        auto getFdTaskStartedFuture = getFdTaskStarted->get_future();
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Invoke([getFdTaskStarted]() {
+            getFdTaskStarted->set_value();
+            return wptr<SvcBackupConnection>();
+        }));
+        EXPECT_EQ(service->GetAppLocalListAndDoIncrementalBackup(emptyRD), BError(BError::Codes::OK).GetCode());
+        EXPECT_EQ(getFdTaskStartedFuture.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+ 
+        // 分支2：size > MAX_IPC_STRING_SIZE + sizeof(uint32_t)（16MB+4）→ 早检拒绝，不触发 Unmarshalling，
+        // 服务仍返回 OK（攻击载荷在反序列化前被丢弃）
+        const std::string smallBuf = "placeholder";
+        BStringRawData oversizeRD;
+        oversizeRD.size = MAX_IPC_STRING_SIZE + sizeof(uint32_t) + 1;
+        oversizeRD.data = smallBuf.data();
+        EXPECT_CALL(*srvMock, GetUserIdDefault()).WillOnce(Return(0));
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        EXPECT_CALL(*session, SetCompatibleDirs(_, _)).WillOnce(Return());
+        auto getFdTaskStarted2 = std::make_shared<std::promise<void>>();
+        auto getFdTaskStartedFuture2 = getFdTaskStarted2->get_future();
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Invoke([getFdTaskStarted2]() {
+            getFdTaskStarted2->set_value();
+            return wptr<SvcBackupConnection>();
+        }));
+        EXPECT_EQ(service->GetAppLocalListAndDoIncrementalBackup(oversizeRD), BError(BError::Codes::OK).GetCode());
+        EXPECT_EQ(getFdTaskStartedFuture2.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO)
+            << "ServiceIncrementalTest-an exception occurred by GetAppLocalListAndDoIncrementalBackup_0100.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0100";
+}
+ 
+/**
+ * @tc.number: SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0101
+ * @tc.name: SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0101
+ * @tc.desc: 测试 GetAppLocalListAndDoIncrementalBackup 对合法 compatibleDirs 的正常反序列化分支（finding488 对照组）
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 1
+ * @tc.require: finding488
+ */
+HWTEST_F(ServiceIncrementalTest, SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0101, TestSize.Level1)
+{
+    GTEST_LOG_(INFO)
+        << "ServiceIncrementalTest-begin SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0101";
+    try {
+        // 对照分支：合法 compatibleDirs（经 Marshalling 构造）正常走反序列化路径，dirs 非空
+        const std::vector<std::string> compatDirs = {"/data/storage/el2/base/files/backup"};
+        BStringRawData validRD;
+        ASSERT_EQ(validRD.Marshalling(StringUtils::StringVectorSerialize(compatDirs)), 0);
+        EXPECT_CALL(*srvMock, GetUserIdDefault()).WillOnce(Return(0));
+        EXPECT_CALL(*srvMock, VerifyCallerAndGetCallerName(_, _))
+            .WillOnce(Return(BError(BError::Codes::OK).GetCode()));
+        std::unordered_set<std::string> receivedDirs;
+        auto dirsCaptured = std::make_shared<std::promise<void>>();
+        auto dirsCapturedFuture = dirsCaptured->get_future();
+        EXPECT_CALL(*session, SetCompatibleDirs(_, _))
+            .WillOnce(Invoke([&receivedDirs, dirsCaptured](const std::string &,
+                                                       const std::unordered_set<std::string> &dirs) {
+                receivedDirs = dirs;
+                dirsCaptured->set_value();
+            }));
+        auto getFdTaskStarted = std::make_shared<std::promise<void>>();
+        auto getFdTaskStartedFuture = getFdTaskStarted->get_future();
+        EXPECT_CALL(*session, GetExtConnection(_)).WillOnce(Invoke([getFdTaskStarted]() {
+            getFdTaskStarted->set_value();
+            return wptr<SvcBackupConnection>();
+        }));
+        EXPECT_EQ(service->GetAppLocalListAndDoIncrementalBackup(validRD), BError(BError::Codes::OK).GetCode());
+        EXPECT_EQ(getFdTaskStartedFuture.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+        ASSERT_EQ(dirsCapturedFuture.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+        EXPECT_EQ(receivedDirs.size(), 1u);
+        EXPECT_EQ(receivedDirs.count("/data/storage/el2/base/files/backup"), 1u);
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO)
+            << "ServiceIncrementalTest-an exception occurred by GetAppLocalListAndDoIncrementalBackup_0101.";
+    }
+    GTEST_LOG_(INFO) << "ServiceIncrementalTest-end SUB_ServiceIncremental_GetAppLocalListAndDoIncrementalBackup_0101";
+}
+
+/**
  * @tc.number: SUB_ServiceIncremental_InitIncrementalBackupSession_0000
  * @tc.name: SUB_ServiceIncremental_InitIncrementalBackupSession_0000
  * @tc.desc: 测试 InitIncrementalBackupSession 的正常/异常分支
