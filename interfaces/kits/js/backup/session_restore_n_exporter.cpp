@@ -17,6 +17,7 @@
 #include <functional>
 #include <fcntl.h>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_filesystem/b_dir.h"
 #include "b_filesystem/b_file.h"
@@ -1391,7 +1392,7 @@ napi_value SessionRestoreNExporter::MigrateFile(napi_env env, napi_callback_info
     HILOGI("Called SessionRestore::MigrateFile end, srcPath: %{public}s, destPath: %{public}s, "
         "bundleName: %{public}s, fileName: %{public}s.",
         GetAnonyPath(pathInfo.srcPath).c_str(), GetAnonyPath(pathInfo.destPath).c_str(),
-        bundleName.c_str(), fileName.c_str());
+        bundleName.c_str(), GetAnonyPath(fileName).c_str());
 
     NVal thisVar(env, funcArg.GetThisVar());
     return NAsyncWorkPromise(env, thisVar).Schedule(className, cbExec, cbCompl).val_;

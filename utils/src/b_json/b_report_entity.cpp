@@ -86,7 +86,7 @@ static ErrCode ParseReportInfo(struct ReportFileInfo &fileStat,
             HILOGE("Path is forbidden, path: %{public}s", GetAnonyPath(fileStat.filePath).c_str());
             return EPERM;
         }
-        HILOGD("Briefings file %{public}s", fileStat.filePath.c_str());
+        HILOGD("Briefings file %{private}s", fileStat.filePath.c_str());
         fileStat.mode = splits[static_cast<size_t>(KeyType::MODE)];
         fileStat.isDir = splits[static_cast<size_t>(KeyType::DIR)] == DEFAULT_VALUE;
 

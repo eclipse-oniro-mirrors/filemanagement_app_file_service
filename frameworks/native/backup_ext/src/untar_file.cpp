@@ -149,7 +149,7 @@ std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::UnPacket(
     std::lock_guard<std::mutex> lock(mutex_);
     tarFilePtr_ = fopen(tarFile.c_str(), "rb");
     if (tarFilePtr_ == nullptr) {
-        HILOGE("Failed to open tar file %{public}s, err = %{public}d", tarFile.c_str(), errno);
+        HILOGE("Failed to open tar file %{public}s, err = %{public}d", GetAnonyPath(tarFile).c_str(), errno);
         return {errno, {}, {}};
     }
 
@@ -171,7 +171,7 @@ std::tuple<int, EndFileInfo, ErrFileInfo> UntarFile::IncrementalUnPacket(
     includes_ = includes;
     UniqueFd fd(open(tarFile.c_str(), O_RDONLY | O_UNCACHE));
     if (fd < 0) {
-        HILOGE("Failed to open tar file %{public}s, err = %{public}d", tarFile.c_str(), errno);
+        HILOGE("Failed to open tar file %{public}s, err = %{public}d", GetAnonyPath(tarFile).c_str(), errno);
         return {errno, {}, {}};
     }
     // fdopen takes ownership, so detach the UniqueFd before it tags the descriptor.
@@ -435,7 +435,7 @@ void UntarFile::MatchDefault(bool &isRightRes, FileStatInfo &info)
 
 tuple<int, bool, ErrFileInfo> UntarFile::ParseFileByTypeFlag(char typeFlag, FileStatInfo &info)
 {
-    HILOGD("untar file: %{public}s, rootPath: %{public}s", GetAnonyPath(info.fullPath).c_str(), rootPath_.c_str());
+    HILOGD("untar file: %{private}s, rootPath: %{private}s", info.fullPath.c_str(), rootPath_.c_str());
     bool isFilter = true;
     ErrFileInfo errFileInfo;
     bool isRightRes = true;
@@ -554,7 +554,7 @@ std::tuple<int, bool, ErrFileInfo> UntarFile::MatchIncrementalScenario(bool isFi
 
 std::tuple<int, bool, ErrFileInfo> UntarFile::ParseIncrementalFileByTypeFlag(char typeFlag, FileStatInfo &info)
 {
-    HILOGD("untar file: %{public}s, rootPath: %{public}s", GetAnonyPath(info.fullPath).c_str(), rootPath_.c_str());
+    HILOGD("untar file: %{private}s, rootPath: %{private}s", info.fullPath.c_str(), rootPath_.c_str());
     string tmpFullPath = info.fullPath;
     bool isFilter = true;
     ErrFileInfo errFileInfo;

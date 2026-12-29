@@ -27,7 +27,7 @@ int32_t JsonUtils::GetJsonObjFromPath(nlohmann::json& jsonObj, const std::string
     std::ifstream jsonFileStream;
     jsonFileStream.open(jsonPath.c_str(), std::ios::in);
     if (!jsonFileStream.is_open()) {
-        LOGE("Open json file path %{public}s failed with error %{public}d", jsonPath.c_str(), errno);
+        LOGE("Open json file path %{private}s failed with error %{public}d", jsonPath.c_str(), errno);
         return -errno;
     }
 
@@ -40,7 +40,7 @@ int32_t JsonUtils::GetJsonObjFromPath(nlohmann::json& jsonObj, const std::string
 
     jsonObj = nlohmann::json::parse(buf.str(), nullptr, false);
     if (jsonObj.is_discarded()) {
-        LOGE("Parse json file path %{public}s failed", jsonPath.c_str());
+        LOGE("Parse json file path %{private}s failed", jsonPath.c_str());
     }
     return 0;
 }

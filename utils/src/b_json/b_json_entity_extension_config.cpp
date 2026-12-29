@@ -21,6 +21,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_filesystem/b_dir.h"
 #include "b_filesystem/b_file.h"
@@ -197,7 +198,7 @@ string BJsonEntityExtensionConfig::GetJSonSource(string_view jsonFromRealWorld, 
                                 append("/").
                                 append(BConstants::BACKUP_CONFIG_JSON);
     if (access(jsonFilePath.c_str(), F_OK) != 0) {
-        HILOGI("Failed to access jsonFilePath : %{public}s", jsonFilePath.c_str());
+        HILOGI("Failed to access jsonFilePath : %{public}s", GetAnonyPath(jsonFilePath).c_str());
         return string(jsonFromRealWorld);
     }
     UniqueFd fd(open(jsonFilePath.c_str(), O_RDONLY));

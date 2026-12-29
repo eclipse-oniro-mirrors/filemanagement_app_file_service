@@ -287,7 +287,7 @@ tuple<ErrCode, UniqueFd, UniqueFd> BackupExtExtension::GetIncreFileHandleForSpec
 
     string path = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_RESTORE);
     if (mkdir(path.data(), S_IRWXU) && errno != EEXIST) {
-        HILOGE("Failed to create restore folder : %{public}s, err = %{public}d", path.c_str(), errno);
+        HILOGE("Failed to create restore folder : %{public}s, err = %{public}d", GetAnonyPath(path).c_str(), errno);
         errCode = errno;
     }
     size_t reportParentPathPos = fileName.find_last_of(BConstants::FILE_SEPARATOR_CHAR);
@@ -300,7 +300,7 @@ tuple<ErrCode, UniqueFd, UniqueFd> BackupExtExtension::GetIncreFileHandleForSpec
     string reportFileName = reportFullFileName.substr(reportParentPathPos + 1);
     if (reportFileName.size() > BConstants::LONG_FILE_NAME_BOUNDARY_VAL) {
         string reportHashName = BackupFileHash::HashFilePath(reportFullFileName);
-        HILOGI("FileName is too long, report HashName is:%{public}s", reportHashName.c_str());
+        HILOGI("FileName is too long, report HashName is:%{public}s", GetAnonyPath(reportHashName).c_str());
         std::string reportParentPath = fileName.substr(0, reportParentPathPos);
         std::string reportFullHashName = reportParentPath + BConstants::FILE_SEPARATOR_CHAR + reportHashName;
         UniqueFd reportHashFd(open(reportFullHashName.data(),
@@ -347,7 +347,7 @@ static ErrCode GetIncrementalFileHandlePath(const string &fileName, const string
         return e.code().value();
     }
     fullPath = path + fileName;
-    HILOGD("GetIncrementalFileHandlePath, fullPath: %{public}s", fullPath.c_str());
+    HILOGD("GetIncrementalFileHandlePath, fullPath: %{private}s", fullPath.c_str());
     return ERR_OK;
 }
 
@@ -362,7 +362,7 @@ static ErrCode GetIncrementalFileHandleUntarPath(const string &fileName, const s
     realDir = path + fileName;
     std::filesystem::path prePath(realDir);
     std::filesystem::path dirPath = prePath.parent_path();
-    HILOGD("realDir: %{public}s", realDir.c_str());
+    HILOGD("realDir: %{private}s", realDir.c_str());
     try {
         std::filesystem::create_directories(dirPath);
     } catch (const std::filesystem::filesystem_error &e) {
@@ -652,7 +652,7 @@ ErrCode BackupExtExtension::IndexFileReady(int32_t fileCount)
     ErrCode reportRs = proxy->AppExtManageInfo(FileOpenResult(ERR_OK, std::move(fd)), fileCount);
     if (SUCCEEDED(reportRs)) {
         auto ret = RemoveFile(newPath);
-        HILOGD("RemoveFile result:%{public}d, newPath:%{public}s", ret, newPath.c_str());
+        HILOGD("RemoveFile result:%{public}d, newPath:%{private}s", ret, newPath.c_str());
     } else {
         HILOGW("Report manage.json failed, ret: %{public}d", reportRs);
     }
@@ -722,13 +722,14 @@ ErrCode BackupExtExtension::ReportNormalAppFileReady(const string& filename, con
         fdval < 0 ? proxy->AppFileReadyWithoutFd(filename, errCode) : proxy->AppFileReady(filename, fdval, errCode);
     CloseFileWithFDSan(fdval);
     if (SUCCEEDED(reportRs)) {
-        HILOGD("Report app file ready success, filename: %{public}s", filename.c_str());
+        HILOGD("Report app file ready success, filename: %{private}s", filename.c_str());
         if (needDelete) {
             auto ret = RemoveFile(newPath);
-            HILOGD("RemoveFile result:%{public}d, newPath:%{public}s", ret, newPath.c_str());
+            HILOGD("RemoveFile result:%{public}d, newPath:%{private}s", ret, newPath.c_str());
         }
     } else {
-        HILOGW("Report app file ready failed, ret: %{public}d, filename: %{public}s", reportRs, filename.c_str());
+        HILOGW("Report app file ready failed, ret: %{public}d, filename: %{public}s", reportRs,
+               GetAnonyPath(filename).c_str());
     }
     return reportRs;
 }
@@ -941,11 +942,11 @@ static bool IsUserTar(const string &tarFile, const std::vector<ExtManageInfo> &e
     auto iter = find_if(extManageInfo.begin(), extManageInfo.end(),
         [&tarFile](const auto &item) { return item.hashName == tarFile; });
     if (iter != extManageInfo.end()) {
-        HILOGI("tarFile:%{public}s isUserTar:%{public}d", tarFile.data(), iter->isUserTar);
+        HILOGI("tarFile:%{public}s isUserTar:%{public}d", GetAnonyPath(tarFile).c_str(), iter->isUserTar);
         tarFileSize = iter->sta.st_size;
         return iter->isUserTar;
     }
-    HILOGE("Can not find tarFile %{public}s", tarFile.data());
+    HILOGE("Can not find tarFile %{public}s", GetAnonyPath(tarFile).c_str());
     return false;
 }
 
@@ -993,7 +994,7 @@ ErrCode BackupExtExtension::DoPacketNormalSmallFiles()
 {
     string tarPath = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_BACKUP);
     if (mkdir(tarPath.data(), S_IRWXU) && errno != EEXIST) {
-        HILOGE("mkdir failed path:%{public}s, err=%{public}d", tarPath.c_str(), errno);
+        HILOGE("mkdir failed path:%{public}s, err=%{public}d", GetAnonyPath(tarPath).c_str(), errno);
         return static_cast<ErrCode>(BError::Codes::EXT_INVAL_ARG);
     }
     uint64_t totalSize = 0;
@@ -1044,7 +1045,7 @@ ErrCode BackupExtExtension::ScanAllDirs(const BJsonEntityExtensionConfig &usrCon
     HILOGI("Start scanning files and calculate datasize");
     string path = string(BConstants::PATH_BUNDLE_BACKUP_HOME).append(BConstants::SA_BUNDLE_BACKUP_BACKUP);
     if (mkdir(path.data(), S_IRWXU) && errno != EEXIST) {
-        HILOGE("mkdir failed path :%{public}s, err = %{public}d", path.c_str(), errno);
+        HILOGE("mkdir failed path :%{public}s, err = %{public}d", GetAnonyPath(path).c_str(), errno);
         return BError::GetCodeByErrno(errno);
     }
     vector<string> includes = {};
@@ -1271,7 +1272,7 @@ ErrCode BackupExtExtension::ProcessTarFile(const std::string& item, const std::v
             UntarFile::GetInstance().IncrementalUnPacket(tarName, path, result);
         ErrCode err = std::get<FIRST_PARAM>(unPacketRes);
         DealIncreUnPacketResult(tarFileSize, item, unPacketRes);
-        HILOGI("Application recovered successfully, package path is %{public}s", tarName.c_str());
+        HILOGI("Application recovered successfully, package path is %{public}s", GetAnonyPath(tarName).c_str());
         DeleteBackupIncrementalTars(tarName);
         return err;
     }
@@ -1367,7 +1368,7 @@ ErrCode BackupExtExtension::RestoreTarForSpecialCloneCloud(const ExtManageInfo &
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     string tarName = item.hashName;
     if (item.fileName.empty()) {
-        HILOGE("Invalid untar path info for tar %{public}s", tarName.c_str());
+        HILOGE("Invalid untar path info for tar %{public}s", GetAnonyPath(tarName).c_str());
         return ERR_INVALID_VALUE;
     }
     string untarPath = item.fileName;
@@ -1398,7 +1399,7 @@ ErrCode BackupExtExtension::RestoreTarForSpecialCloneCloud(const ExtManageInfo &
         errFileInfos_.merge(errInfos);
     }
     if (err != ERR_OK) {
-        HILOGE("Failed to untar file = %{public}s, err = %{public}d", tarName.c_str(), err);
+        HILOGE("Failed to untar file = %{public}s, err = %{public}d", GetAnonyPath(tarName).c_str(), err);
         return err;
     }
     DeleteBackupIncrementalTars(tarName);
@@ -1463,7 +1464,7 @@ ErrCode BackupExtExtension::RestoreUnSplitTarListForSpecialCloneCloud(const std:
             endFileInfos_[item.hashName] = item.sta.st_size;
         }
         if (ret != ERR_OK) {
-            HILOGE("Failed to restore tar file %{public}s", item.hashName.c_str());
+            HILOGE("Failed to restore tar file %{public}s", GetAnonyPath(item.hashName).c_str());
             return ERR_INVALID_VALUE;
         }
     }
@@ -1500,12 +1501,12 @@ ErrCode BackupExtExtension::RestoreSplitTarListForSpecialCloneCloud(const std::v
             endFileInfos_[item.hashName] = item.sta.st_size;
         }
         if (ret != ERR_OK) {
-            HILOGE("Failed to restore tar file %{public}s", item.hashName.c_str());
+            HILOGE("Failed to restore tar file %{public}s", GetAnonyPath(item.hashName).c_str());
             errCode = ERR_INVALID_VALUE;
             break;
         }
         if (!RemoveFile(item.hashName)) {
-            HILOGE("Failed to delete the backup split tar %{public}s", item.hashName.c_str());
+            HILOGE("Failed to delete the backup split tar %{public}s", GetAnonyPath(item.hashName).c_str());
         }
     }
     // destory untar object
@@ -1561,11 +1562,11 @@ ErrCode BackupExtExtension::RestoreFilesForSpecialCloneCloud()
 void BackupExtExtension::DeleteIndexAndRpFile()
 {
     if (!RemoveFile(INDEX_FILE_RESTORE)) {
-        HILOGE("Failed to delete the backup index %{public}s", INDEX_FILE_RESTORE.c_str());
+        HILOGE("Failed to delete the backup index %{public}s", GetAnonyPath(INDEX_FILE_RESTORE).c_str());
     }
     string reportManagePath = GetReportFileName(INDEX_FILE_RESTORE); // GetIncrementalFileHandle创建的空fd
     if (!RemoveFile(reportManagePath)) {
-        HILOGE("Failed to delete the backup report index %{public}s", reportManagePath.c_str());
+        HILOGE("Failed to delete the backup report index %{public}s", GetAnonyPath(reportManagePath).c_str());
     }
 }
 
@@ -1619,7 +1620,8 @@ void BackupExtExtension::RestoreOneBigFile(const std::string &path, const ExtMan
         string reportPath = GetReportFileName(path + item.hashName);
         UniqueFd fd(open(reportPath.data(), O_RDONLY | O_UNCACHE));
         if (fd < 0) {
-            HILOGE("Failed to open report file = %{public}s, err = %{public}d", reportPath.c_str(), errno);
+            HILOGE("Failed to open report file = %{public}s, err = %{public}d", GetAnonyPath(reportPath).c_str(),
+                   errno);
             errFileInfos_[item.hashName].emplace_back(errno);
             throw BError(BError::Codes::EXT_INVAL_ARG, string("open report file failed"));
         }
@@ -1752,7 +1754,7 @@ void BackupExtExtension::DeleteBackupIdxFile()
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
     string indexFileRestorePath = GetIndexFileRestorePath(bundleName_);
     if (!RemoveFile(indexFileRestorePath)) {
-        HILOGE("Failed to delete the backup index %{public}s", indexFileRestorePath.c_str());
+        HILOGE("Failed to delete the backup index %{public}s", GetAnonyPath(indexFileRestorePath).c_str());
     }
     HILOGI("End execute DeleteBackupIdxFile");
 }
@@ -1765,11 +1767,11 @@ void BackupExtExtension::DeleteBackupIncrementalIdxFile()
     }
     string indexFileRestorePath = GetIndexFileRestorePath(bundleName_);
     if (!RemoveFile(indexFileRestorePath)) {
-        HILOGE("Failed to delete the backup index %{public}s", indexFileRestorePath.c_str());
+        HILOGE("Failed to delete the backup index %{public}s", GetAnonyPath(indexFileRestorePath).c_str());
     }
     string reportManagePath = GetReportFileName(indexFileRestorePath); // GetIncrementalFileHandle创建的空fd
     if (!RemoveFile(reportManagePath)) {
-        HILOGE("Failed to delete the backup report index %{public}s", reportManagePath.c_str());
+        HILOGE("Failed to delete the backup report index %{public}s", GetAnonyPath(reportManagePath).c_str());
     }
 }
 
@@ -2108,15 +2110,16 @@ void BackupExtExtension::DoClearInner()
         string specialRestoreCache = BackupPathUtils::GetRestoreTempPath(bundleName_);
 
         if (!ForceRemoveDirectoryBMS(backupCache)) {
-            HILOGE("Failed to delete the backup cache %{public}s", backupCache.c_str());
+            HILOGE("Failed to delete the backup cache %{public}s", GetAnonyPath(backupCache).c_str());
         }
 
         if (!ForceRemoveDirectoryBMS(restoreCache)) {
-            HILOGE("Failed to delete the restore cache %{public}s", restoreCache.c_str());
+            HILOGE("Failed to delete the restore cache %{public}s", GetAnonyPath(restoreCache).c_str());
         }
 
         if (!ForceRemoveDirectoryBMS(specialRestoreCache)) {
-            HILOGE("Failed to delete cache for filemanager or medialibrary %{public}s", specialRestoreCache.c_str());
+            HILOGE("Failed to delete cache for filemanager or medialibrary %{public}s",
+                   GetAnonyPath(specialRestoreCache).c_str());
         }
         // delete el1 backup/restore
         ForceRemoveDirectoryBMS(

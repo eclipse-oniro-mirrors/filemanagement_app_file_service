@@ -420,7 +420,7 @@ void ExtBackupJs::Init(const shared_ptr<AppExecFwk::AbilityLocalRecord> &record,
         string modulePath = GetSrcPath(info);
         int moduleType = static_cast<int>(info.type);
         HILOGI("Try to load %{public}s's %{public}s(type %{public}d) from %{public}s", bundleName.c_str(),
-               moduleName.c_str(), moduleType, modulePath.c_str());
+               moduleName.c_str(), moduleType, GetAnonyPath(modulePath).c_str());
 
         // 加载用户扩展 BackupExtensionAbility 到 JS 引擎，并将之暂存在 jsObj_ 中。注意，允许加载失败，往后执行默认逻辑
         AbilityRuntime::HandleScope handleScope(jsRuntime_);

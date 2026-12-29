@@ -26,6 +26,7 @@
 #include <system_error>
 #include <unistd.h>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_json/b_report_entity.h"
 #include "filemgmt_libhilog.h"
@@ -103,13 +104,13 @@ bool BFile::CopyFile(const string &from, const string &to)
     try {
         auto resolvedPath = make_unique<char[]>(PATH_MAX + 1); // 1: size for '\0'
         if (!realpath(from.data(), resolvedPath.get())) {
-            HILOGI("failed to real path for the file %{public}s", from.c_str());
+            HILOGI("failed to real path for the file %{public}s", GetAnonyPath(from).c_str());
             return false;
         }
         string oldPath(resolvedPath.get());
         UniqueFd fdFrom(open(oldPath.data(), O_RDONLY));
         if (fdFrom == -1) { // -1: fd error code
-            HILOGE("failed to open the file %{public}s", from.c_str());
+            HILOGE("failed to open the file %{public}s", GetAnonyPath(from).c_str());
             throw BError(errno);
         }
 
@@ -118,7 +119,7 @@ bool BFile::CopyFile(const string &from, const string &to)
             throw BError(errno);
         }
         if (!realpath(dirname(dir.get()), resolvedPath.get())) {
-            HILOGE("failed to real path for %{public}s", to.c_str());
+            HILOGE("failed to real path for %{public}s", GetAnonyPath(to).c_str());
             return false;
         }
         string newPath(resolvedPath.get());
@@ -129,7 +130,7 @@ bool BFile::CopyFile(const string &from, const string &to)
         newPath.append("/").append(basename(name.get()));
         UniqueFd fdTo(open(newPath.data(), O_RDWR | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR));
         if (fdTo == -1) { // -1: fd error code
-            HILOGE("failed to open the file %{public}s", to.c_str());
+            HILOGE("failed to open the file %{public}s", GetAnonyPath(to).c_str());
             throw BError(errno);
         }
 

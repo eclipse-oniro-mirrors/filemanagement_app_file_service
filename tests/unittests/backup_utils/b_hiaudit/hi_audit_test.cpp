@@ -16,7 +16,9 @@
 #include <fcntl.h>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <utime.h>
 
 #include "b_hiaudit/hi_audit.h"
 #include "b_resources/b_constants.h"
@@ -25,6 +27,16 @@
 namespace OHOS::FileManagement::Backup {
 using namespace std;
 using namespace testing;
+
+static void CreateAuditTestFile(const string &filePath, time_t mtime)
+{
+    int fd = open(filePath.c_str(), O_CREAT | O_RDWR | O_TRUNC, S_IRUSR | S_IWUSR);
+    if (fd >= 0) {
+        (void)close(fd);
+    }
+    struct utimbuf times = {mtime, mtime};
+    (void)utime(filePath.c_str(), &times);
+}
 
 class HiAuditTest : public testing::Test {
 public:
@@ -347,5 +359,47 @@ HWTEST_F(HiAuditTest, Hi_Audit_FDSan_GetWriteFilePath_Fail_Test_0107, testing::e
         GTEST_LOG_(INFO) << "HiAuditTest-exception occurred in GetWriteFilePath Fail FDSan test.";
     }
     GTEST_LOG_(INFO) << "HiAuditTest-end Hi_Audit_FDSan_GetWriteFilePath_Fail_Test_0107";
+}
+
+/**
+ * @tc.number: SUB_Hi_Audit_CleanOldAuditFile_0108
+ * @tc.name: Hi_Audit_CleanOldAuditFile_Test_0108
+ * @tc.desc: Test HiAudit::CleanOldAuditFile skips stat failure and removes the oldest valid file
+ * @tc.size: MEDIUM
+ * @tc.type: FUNC
+ * @tc.level Level 2
+ * @tc.require: I9P3Y3
+ */
+HWTEST_F(HiAuditTest, Hi_Audit_CleanOldAuditFile_Test_0108, testing::ext::TestSize.Level2)
+{
+    GTEST_LOG_(INFO) << "HiAuditTest-begin Hi_Audit_CleanOldAuditFile_Test_0108";
+    try {
+        const string testLogDir = "/data/storage/el2/log/hiaudit/";
+        const string oldFile = testLogDir + "appfileservice_audit_old.zip";
+        const string newFile = testLogDir + "appfileservice_audit_new.zip";
+        const string danglingFile = testLogDir + "appfileservice_dangling.zip";
+        ForceRemoveDirectoryBMS(testLogDir);
+        ForceCreateDirectory(testLogDir);
+        CreateAuditTestFile(oldFile, 1000);
+        CreateAuditTestFile(newFile, 2000);
+        ASSERT_EQ(symlink("missing_target", danglingFile.c_str()), 0);
+        HiAudit &hiAudit = HiAudit::GetInstance(false);
+        HiAuditConfig savedConfig = hiAudit.hiAuditConfig_;
+        hiAudit.hiAuditConfig_.logPath = testLogDir;
+        hiAudit.hiAuditConfig_.logName = "appfileservice";
+        hiAudit.hiAuditConfig_.fileCount = 1;
+        hiAudit.CleanOldAuditFile();
+        hiAudit.hiAuditConfig_ = savedConfig;
+        EXPECT_NE(access(oldFile.c_str(), F_OK), 0);
+        EXPECT_EQ(access(newFile.c_str(), F_OK), 0);
+        struct stat st = {};
+        EXPECT_EQ(lstat(danglingFile.c_str(), &st), 0);
+        (void)remove(newFile.c_str());
+        (void)unlink(danglingFile.c_str());
+    } catch (...) {
+        EXPECT_TRUE(false);
+        GTEST_LOG_(INFO) << "HiAuditTest-exception occurred in CleanOldAuditFile test.";
+    }
+    GTEST_LOG_(INFO) << "HiAuditTest-end Hi_Audit_CleanOldAuditFile_Test_0108";
 }
 } // namespace OHOS::FileManagement::Backup

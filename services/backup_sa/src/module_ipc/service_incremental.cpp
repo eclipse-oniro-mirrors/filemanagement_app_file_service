@@ -721,7 +721,7 @@ ErrCode Service::AppIncrementalFileReady(const std::string &fileName, int fd, in
                                          int32_t appIncrementalFileReadyErrCode)
 {
     HILOGI("Begin AppIncrementalFileReady:%{public}s, fd:%{public}d, manifestFd:%{public}d, errcode:%{public}d",
-           fileName.c_str(), fd, manifestFd, appIncrementalFileReadyErrCode);
+           GetAnonyPath(fileName).c_str(), fd, manifestFd, appIncrementalFileReadyErrCode);
     UniqueFd fdUnique(fd);
     UniqueFd manifestFdUnique(manifestFd);
     return AppIncrementalFileReady(fileName, std::move(fdUnique), std::move(manifestFdUnique),
@@ -945,13 +945,13 @@ ErrCode Service::ProcessFileHandlesByAction(const std::string &bundleName,
     if (action == BConstants::ServiceSchedAction::RUNNING) {
         for (const auto &fileName : fileNames) {
             if (!BDir::IsFilePathValid(fileName)) {
-                HILOGE("path is forbidden, path : %{public}s", fileName.c_str());
+                HILOGE("path is forbidden, path : %{public}s", GetAnonyPath(fileName).c_str());
                 return BError(BError::Codes::SA_INVAL_ARG);
             }
         }
- 
+
         HILOGI("Restore getIncrementalFileHandles begin, bundleName:%{public}s", bundleName.c_str());
- 
+
         auto err = SendIncrementalFileHandles(bundleName, fileNames);
         if (err != ERR_OK) {
             HILOGE("SendIncrementalFileHandles failed, bundle:%{public}s", bundleName.c_str());
@@ -963,10 +963,10 @@ ErrCode Service::ProcessFileHandlesByAction(const std::string &bundleName,
             session_->SetExtFileNameRequest(bundleName, fileName);
         }
     }
- 
+
     return BError(BError::Codes::OK);
 }
- 
+
 ErrCode Service::GetIncrementalFileHandles(const std::string &bundleName, const BStringRawData &fileNamesRD)
 {
     HITRACE_METER_NAME(HITRACE_TAG_FILEMANAGEMENT, __PRETTY_FUNCTION__);
@@ -1460,7 +1460,7 @@ void Service::ClearIncrementalStatFile(int32_t userId, const string &bundleName)
     }
     if (!ForceRemoveDirectoryBMS(backupSaBundleDir.c_str())) {
         HILOGE("Failed to delete SaBundleBackupDir cache: %{public}s",
-            backupSaBundleDir.c_str());
+            GetAnonyPath(backupSaBundleDir).c_str());
         return;
     }
 }

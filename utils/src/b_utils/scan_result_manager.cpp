@@ -134,7 +134,7 @@ void ScanResultManager::AddTarFile(const std::string& filename, const std::strin
     uint64_t maxTarSize = GetMaxTarSize();
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     if (sta.st_size < 0) {
-        HILOGE("st_size is negative, fileName:%{public}s!", filename.c_str());
+        HILOGE("st_size is negative, fileName:%{public}s!", GetAnonyPath(filename).c_str());
         return;
     }
     pendingFileQueue_.push(std::make_shared<FileInfo>(filename, filePath, sta, false));
@@ -187,7 +187,7 @@ void ScanResultManager::AddAncoTarFile(const std::string &filename, const std::s
     }
     std::lock_guard<std::mutex> lock(pendingFileMutex_);
     if (sta.st_size < 0) {
-        HILOGE("st_size is negative, fileName:%{public}s!", filename.c_str());
+        HILOGE("st_size is negative, fileName:%{public}s!", GetAnonyPath(filename).c_str());
         return;
     }
     pendingFileQueue_.push(std::make_shared<AncoFileInfo>(filename, filePath, sta, false));

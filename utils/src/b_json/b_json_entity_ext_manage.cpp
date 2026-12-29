@@ -19,6 +19,7 @@
 #include <tuple>
 #include <vector>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_error/b_excep_utils.h"
 #include "b_filesystem/b_dir.h"
@@ -197,7 +198,7 @@ void BJsonEntityExtManage::SetExtManage(const map<string, tuple<string, struct s
     bool isSupportWithoutTar) const
 {
     obj_.clear();
- 
+
     for (auto item = info.begin(); item != info.end(); ++item) {
         Json::Value value;
         value["fileName"] = item->first;
@@ -211,11 +212,11 @@ void BJsonEntityExtManage::SetExtManage(const map<string, tuple<string, struct s
         } else {
             value["information"]["stat"] = Stat2JsonValue(sta);
         }
- 
+
         obj_.append(value);
     }
 }
- 
+
 void BJsonEntityExtManage::SetExtManage(const std::vector<std::shared_ptr<IFileInfo>> &allFiles,
                                         bool isSupportWithoutTar) const
 {
@@ -234,7 +235,7 @@ void BJsonEntityExtManage::SetExtManage(const std::vector<std::shared_ptr<IFileI
         } else {
             value["information"]["stat"] = Stat2JsonValue(item->sta_);
         }
- 
+
         obj_.append(value);
     }
 }
@@ -256,7 +257,7 @@ set<string> BJsonEntityExtManage::GetExtManage() const
                               ? item["fileName"].asString()
                               : "";
         if (!fileName.empty() && !BDir::IsFilePathValid(fileName)) {
-            HILOGE("Path is forbidden, path: %{public}s", fileName.data());
+            HILOGE("Path is forbidden, path: %{public}s", GetAnonyPath(fileName).data());
             continue;
         }
         info.emplace(fileName);
@@ -275,7 +276,7 @@ static bool ParseExtManageItem(const Json::Value &item, ExtManageInfo &out)
         return false;
     }
     if (!BDir::IsFilePathValid(fileName)) {
-        HILOGE("Path is forbidden, path: %{public}s", fileName.data());
+        HILOGE("Path is forbidden, path: %{public}s", GetAnonyPath(fileName).data());
         return false;
     }
     string path = item["information"].isMember("path") && item["information"]["path"].isString()
@@ -286,7 +287,7 @@ static bool ParseExtManageItem(const Json::Value &item, ExtManageInfo &out)
         return false;
     }
     if (!BDir::IsFilePathValid(path)) {
-        HILOGE("Path is forbidden, path: %{public}s", path.data());
+        HILOGE("Path is forbidden, path: %{public}s", GetAnonyPath(path).data());
         return false;
     }
     struct stat sta = {};
@@ -299,8 +300,8 @@ static bool ParseExtManageItem(const Json::Value &item, ExtManageInfo &out)
     if (!item.isMember("isBigFile") && ExtractFileExt(fileName) != "tar") {
         isBigFile = true;
     }
-    HILOGD("GetExtManageInfo, fileName:%{public}s, isUserTar:%{public}d, isBigFile:%{public}d, isLongPath:%{public}d",
-           fileName.data(), isUserTar, isBigFile, isLongPath);
+    HILOGD("GetExtManageInfo, fileName:%{private}s, isUserTar:%{public}d, isBigFile:%{public}d, isLongPath:%{public}d",
+           fileName.c_str(), isUserTar, isBigFile, isLongPath);
     out = ExtManageInfo {.hashName = fileName,
                          .fileName = path,
                          .sta = sta,

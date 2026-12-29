@@ -620,7 +620,8 @@ bool StorageManagerService::GetPathWildCard(uint32_t userId, const std::string &
     std::string pathBeforeWildCard = includeWildCard.substr(0, pos);
     DIR *dirPtr = opendir(pathBeforeWildCard.c_str());
     if (dirPtr == nullptr) {
-        HILOGE("GetPathWildCard open file dir:%{public}s fail, errno:%{public}d", pathBeforeWildCard.c_str(), errno);
+        HILOGE("GetPathWildCard open file dir:%{public}s fail, errno:%{public}d",
+               GetAnonyPath(pathBeforeWildCard).c_str(), errno);
         return false;
     }
     struct dirent *entry = nullptr;

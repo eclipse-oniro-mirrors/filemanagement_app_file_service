@@ -329,7 +329,7 @@ ErrCode Service::PublishFile(const BFileInfo &fileInfo)
 
 ErrCode Service::AppFileReady(const std::string &fileName, int fd, int32_t errCode)
 {
-    HILOGD("Begin fileName =%{public}s, fd = %{public}d, errCode = %{public}d", fileName.c_str(), fd, errCode);
+    HILOGD("Begin fileName =%{private}s, fd = %{public}d, errCode = %{public}d", fileName.c_str(), fd, errCode);
     UniqueFd fdUnique(fd);
     return AppFileReady(fileName, std::move(fdUnique), errCode);
 }
@@ -372,13 +372,14 @@ ErrCode Service::AppAncoFileReady(const std::string &fileName, const std::string
         auto reportRs =
             fd < 0 ? AppFileReadyWithoutFd(fileName, errCode) : AppFileReady(fileName, std::move(fd), errCode);
         if (SUCCEEDED(reportRs)) {
-            HILOGD("Report app file ready success, filename: %{public}s", fileName.c_str());
+            HILOGD("Report app file ready success, filename: %{private}s", fileName.c_str());
             if (needDelete) {
                 auto ret = enhanceService->RemoveAncoFile(filePath);
                 HILOGD("RemoveFile result:%{public}d, filepath:%{public}s", ret, GetAnonyPath(filePath).c_str());
             }
         } else {
-            HILOGW("Report app file ready failed, ret: %{public}d, filename: %{public}s", reportRs, fileName.c_str());
+            HILOGW("Report app file ready failed, ret: %{public}d, filename: %{public}s", reportRs,
+                   GetAnonyPath(fileName).c_str());
         }
         return reportRs;
     } catch (const BError &e) {
@@ -479,7 +480,7 @@ bool Service::HasInvalidFilePath(const vector<string> &fileNames)
     for (const auto &fileName : fileNames) {
         string filePath = BJsonUtil::GetPath(fileName);
         if (!BDir::IsFilePathValid(filePath)) {
-            HILOGE("Path is forbidden, path: %{public}s", filePath.c_str());
+            HILOGE("Path is forbidden, path: %{public}s", GetAnonyPath(filePath).c_str());
             return true;
         }
     }
@@ -507,7 +508,7 @@ ErrCode Service::ProcessReadyFiles(
             ErrCode ret = HandleCurBundleFileReady(callerName, filePath, false);
             if (ret != ERR_OK) {
                 HILOGE("Handle current bundle file failed, bundleName:%{public}s, fileName:%{public}s",
-                       callerName.c_str(), filePath.c_str());
+                       callerName.c_str(), GetAnonyPath(filePath).c_str());
                 return ret;
             }
         }
