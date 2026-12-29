@@ -1013,6 +1013,26 @@ void UntarFile::CheckLongName(std::string longName, FileStatInfo &info)
     }
 }
 
+static bool ParseNextPaxRecord(PaxReadContext &reader, PaxParseContext &ctx)
+{
+    size_t lenEnd = reader.content.find(' ', reader.pos);
+    if (lenEnd == string::npos) {
+        return IsAllDigits(reader.content, reader.pos, reader.content.size()) &&
+            TryReadNextPaxBlock(reader);
+    }
+    return ParseExpandedPaxRecord(reader, lenEnd, ctx);
+}
+
+static bool ParseAllPaxRecords(PaxReadContext &reader, PaxParseContext &ctx)
+{
+    while (reader.pos < reader.content.size() && reader.content[reader.pos] != '\0') {
+        if (!ParseNextPaxRecord(reader, ctx)) {
+            return false;
+        }
+    }
+    return reader.pos > 0;
+}
+
 std::tuple<int, std::string> UntarFile::GetLongName(uint32_t recLen, uint32_t allLen, FileStatInfo &info)
 {
     (void)recLen;
@@ -1025,19 +1045,7 @@ std::tuple<int, std::string> UntarFile::GetLongName(uint32_t recLen, uint32_t al
         return {DEFAULT_ERR, ""};
     }
     PaxParseContext ctx {info};
-    while (reader.pos < reader.content.size() && reader.content[reader.pos] != '\0') {
-        size_t lenEnd = reader.content.find(' ', reader.pos);
-        if (lenEnd == string::npos) {
-            if (!IsAllDigits(reader.content, reader.pos, reader.content.size()) || !TryReadNextPaxBlock(reader)) {
-                return {DEFAULT_ERR, ""};
-            }
-            continue;
-        }
-        if (!ParseExpandedPaxRecord(reader, lenEnd, ctx)) {
-            return {DEFAULT_ERR, ""};
-        }
-    }
-    if (reader.pos == 0) {
+    if (!ParseAllPaxRecords(reader, ctx)) {
         return {DEFAULT_ERR, ""};
     }
     return {ERR_OK, ctx.longName};
