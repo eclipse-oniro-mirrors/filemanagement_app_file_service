@@ -79,7 +79,7 @@ public:
     std::shared_ptr<ScanResultManager> GetScanInstance(const string &bundleName);
     void SetDefaultAppTimer(int64_t &appSize, const string &bundleName);
 // 备份逻辑
-    void WaitToSendFd(std::chrono::system_clock::time_point &startTime, int &fdSendNum);
+    bool WaitToSendFd(std::chrono::system_clock::time_point &startTime, int &fdSendNum);
     ErrCode UpdateFdSendRate(const std::string &bundleName, int32_t sendRate);
     ErrCode HandleBackup(bool isClearData, const std::string &bundleName);
     void AsyncTaskBackup(const std::string &bundleName);
@@ -122,6 +122,7 @@ private:
     OHOS::ThreadPool doBackupPool_;
 
     std::atomic<bool> hasCleared_{false};
+    std::atomic<bool> isStopped_{false};
     bool isClearData_ {true};
     bool isDebug_ {true};
     int32_t userId_ = 0;
