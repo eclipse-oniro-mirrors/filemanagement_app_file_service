@@ -28,7 +28,7 @@ void AppGalleryConnection::OnAbilityConnectDone(const AppExecFwk::ElementName &e
     const sptr<IRemoteObject> &remoteObject, int resultCode)
 {
     std::string uri = element.GetURI();
-    HILOGI("OnAbilityConnectDone, uri = %{public}s", uri.c_str());
+    HILOGI("OnAbilityConnectDone, uri = %{private}s", uri.c_str());
     std::unique_lock<std::mutex> uniqueLock(appRemoteObjLock_);
     appRemoteObj_ = remoteObject;
     conditionVal_.notify_one();
@@ -37,7 +37,7 @@ void AppGalleryConnection::OnAbilityConnectDone(const AppExecFwk::ElementName &e
 void AppGalleryConnection::OnAbilityDisconnectDone(const AppExecFwk::ElementName &element, int resultCode)
 {
     std::string uri = element.GetURI();
-    HILOGI("OnAbilityDisconnectDone, uri = %{public}s", uri.c_str());
+    HILOGI("OnAbilityDisconnectDone, uri = %{private}s", uri.c_str());
     std::unique_lock<std::mutex> uniqueLock(appRemoteObjLock_);
     appRemoteObj_ = nullptr;
 }

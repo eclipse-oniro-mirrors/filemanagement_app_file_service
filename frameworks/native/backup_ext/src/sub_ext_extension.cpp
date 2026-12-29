@@ -1251,7 +1251,7 @@ TarMap BackupExtExtension::GetIncrmentBigInfos(const vector<struct ReportFileInf
         }
         struct stat sta = {};
         if (stat(item.filePath.c_str(), &sta) != 0) {
-            HILOGE("Failed to stat file %{public}s, err = %{public}d", item.filePath.c_str(), errno);
+            HILOGE("Failed to stat file %{public}s, err = %{public}d", GetAnonyPath(item.filePath).c_str(), errno);
             throw errno;
         }
         appStatistic_->bigFileSize_ += static_cast<uint64_t>(sta.st_size);
@@ -1302,25 +1302,13 @@ void BackupExtExtension::AsyncTaskDoIncrementalBackup(UniqueFd incrementalFd, Un
         return;
     }
     HILOGI("Do IncrementalBackup, start fwk timer end.");
-    int incrementalFdDup = dup(incrementalFd);
-    int manifestFdDup = dup(manifestFd);
-    if (incrementalFdDup < 0) {
-        throw BError(BError::Codes::EXT_INVAL_ARG, "dup failed");
-    }
-    fdsan_exchange_owner_tag(incrementalFdDup, 0, BConstants::FDSAN_EXT_TAG);
-    fdsan_exchange_owner_tag(manifestFdDup, 0, BConstants::FDSAN_EXT_TAG);
-    auto task = [obj {wptr<BackupExtExtension>(this)}, manifestFdDup, incrementalFdDup]() {
+    auto incrementalFdPtr = std::make_shared<UniqueFd>(std::move(incrementalFd));
+    auto manifestFdPtr = std::make_shared<UniqueFd>(std::move(manifestFd));
+    auto task = [obj {wptr<BackupExtExtension>(this)}, incrementalFdPtr, manifestFdPtr]() {
         auto ptr = obj.promote();
         BExcepUltils::BAssert(ptr, BError::Codes::EXT_BROKEN_FRAMEWORK, "Ext extension handle have been released");
         try {
-            UniqueFd incrementalDupFd(dup(incrementalFdDup));
-            UniqueFd manifestDupFd(dup(manifestFdDup));
-            if (incrementalDupFd < 0) {
-                throw BError(BError::Codes::EXT_INVAL_ARG, "dup failed");
-            }
-            fdsan_close_with_tag(incrementalFdDup, BConstants::FDSAN_EXT_TAG);
-            fdsan_close_with_tag(manifestFdDup, BConstants::FDSAN_EXT_TAG);
-            auto ret = ptr->DoIncrementalBackupTask(move(incrementalDupFd), move(manifestDupFd));
+            auto ret = ptr->DoIncrementalBackupTask(std::move(*incrementalFdPtr), std::move(*manifestFdPtr));
             ptr->AppIncrementalDone(ret);
             HILOGI("Incremental backup app done %{public}d", ret);
         } catch (const BError &e) {
@@ -1789,7 +1777,7 @@ ErrCode BackupExtExtension::CloudSpecialRestore(string tarName, string untarPath
     ErrCode err = ERR_OK;
     err = std::get<FIRST_PARAM>(unPacketRes);
     DealIncreUnPacketResult(tarFileSize, tarName, unPacketRes);
-    HILOGI("Application recovered successfully, package path is %{public}s", tarName.c_str());
+    HILOGI("Application recovered successfully, package path is %{public}s", GetAnonyPath(tarName).c_str());
     DeleteBackupIncrementalTars(tarName);
     return err;
 }

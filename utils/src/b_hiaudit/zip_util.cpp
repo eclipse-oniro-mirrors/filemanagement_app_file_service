@@ -20,6 +20,7 @@
 #include <fstream>
 #include <securec.h>
 
+#include "b_anony/b_anony.h"
 #include "filemgmt_libhilog.h"
 
 namespace OHOS::FileManagement::Backup {
@@ -45,19 +46,19 @@ int ZipUtil::AddFileInZip(zipFile zipfile, const std::string &srcFile, int keepP
     zip_fileinfo zipInfo;
     errno_t result = memset_s(&zipInfo, sizeof(zipInfo), 0, sizeof(zipInfo));
     if (result != EOK) {
-        HILOGE("AddFileInZip memset_s error, file:%{public}s.", srcFile.c_str());
+        HILOGE("AddFileInZip memset_s error, file:%{public}s.", GetAnonyPath(srcFile).c_str());
         return ERROR_MEMSET_STRUCT;
     }
     FILE *srcFp = GetFileHandle(srcFile);
     if (srcFp == nullptr) {
-        HILOGE("get file handle failed:%{public}s, errno: %{public}d.", srcFile.c_str(), errno);
+        HILOGE("get file handle failed:%{public}s, errno: %{public}d.", GetAnonyPath(srcFile).c_str(), errno);
         return ERROR_GET_HANDLE;
     }
     std::string srcFileName = GetDestFilePath(srcFile, destFileName, keepParentPathStatus);
     int errcode = zipOpenNewFileInZip(zipfile, srcFileName.c_str(), &zipInfo, nullptr, 0, nullptr, 0, nullptr,
         Z_DEFLATED, Z_DEFAULT_COMPRESSION);
     if (errcode != Z_OK) {
-        HILOGE("zipOpenNewFileInZip failed:%{public}s, errno: %{public}d.", srcFile.c_str(), errcode);
+        HILOGE("zipOpenNewFileInZip failed:%{public}s, errno: %{public}d.", GetAnonyPath(srcFile).c_str(), errcode);
         (void)fclose(srcFp);
         zipCloseFileInZip(zipfile);
         return errcode;
@@ -71,11 +72,11 @@ int ZipUtil::AddFileInZip(zipFile zipfile, const std::string &srcFile, int keepP
         }
         errcode = zipWriteInFileInZip(zipfile, buf, static_cast<unsigned int>(numBytes));
         if (errcode != Z_OK) {
-            HILOGE("zipOpenNewFileInZip failed:%{public}s, errno: %{public}d.", srcFile.c_str(), errcode);
+            HILOGE("zipOpenNewFileInZip failed:%{public}s, errno: %{public}d.", GetAnonyPath(srcFile).c_str(), errcode);
             break;
         }
         if (ferror(srcFp)) {
-            HILOGE("zip file failed:%{public}s, errno: %{public}d.", srcFile.c_str(), errno);
+            HILOGE("zip file failed:%{public}s, errno: %{public}d.", GetAnonyPath(srcFile).c_str(), errno);
             errcode = errno;
             break;
         }

@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <vector>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_filesystem/b_dir.h"
 #include "b_filesystem/b_file.h"
@@ -216,8 +217,8 @@ static void RestoreApp(shared_ptr<Session> restore, vector<BundleName> &bundleNa
         }
         string path = string(BConstants::BACKUP_TOOL_RECEIVE_DIR) + bundleName;
         if (access(path.data(), F_OK) != 0) {
-            HILOGE("bundleName tar does not exist, file %{public}s  errno : %{public}d",
-                path.c_str(), errno);
+            HILOGE("bundleName tar does not exist, file %{public}s  errno : %{public}d", GetAnonyPath(path).c_str(),
+                   errno);
             continue;
         }
         const auto [err, filePaths] = BDir::GetDirFiles(path);

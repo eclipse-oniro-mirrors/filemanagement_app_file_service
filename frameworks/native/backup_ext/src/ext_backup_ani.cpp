@@ -16,6 +16,7 @@
 #include "ext_backup_ani.h"
 
 #include "ani_utils.h"
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_error/b_excep_utils.h"
 #include "filemgmt_libhilog.h"
@@ -142,8 +143,8 @@ void ExtBackupAni::Init(const std::shared_ptr<AppExecFwk::AbilityLocalRecord> &r
     GetSrcPath(srcPath);
     std::string moduleName(Extension::abilityInfo_->moduleName);
     moduleName.append("::").append(abilityInfo_->name);
-    HILOGD("moduleName:%{public}s,srcPath:%{public}s, compileMode :%{public}d",
-        moduleName.c_str(), srcPath.c_str(), abilityInfo_->compileMode);
+    HILOGD("moduleName:%{public}s,srcPath:%{private}s, compileMode :%{public}d", moduleName.c_str(),
+           srcPath.c_str(), abilityInfo_->compileMode);
     BindContext(abilityInfo, moduleName, srcPath);
 }
 

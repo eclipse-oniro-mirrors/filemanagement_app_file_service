@@ -26,6 +26,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_error/b_excep_utils.h"
 #include "b_filesystem/b_dir.h"
@@ -258,8 +259,8 @@ static void RestoreApp(shared_ptr<SessionAsync> restore, vector<BundleName> &bun
         }
         string path = string(BConstants::BACKUP_TOOL_RECEIVE_DIR) + bundleName;
         if (access(path.data(), F_OK) != 0) {
-            HILOGE("bundleName tar does not exist, file %{public}s  errno : %{public}d",
-                path.c_str(), errno);
+            HILOGE("bundleName tar does not exist, file %{public}s  errno : %{public}d", GetAnonyPath(path).c_str(),
+                   errno);
             continue;
         }
 

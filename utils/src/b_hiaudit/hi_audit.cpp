@@ -24,10 +24,11 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-#include "filemgmt_libhilog.h"
-#include "b_hiaudit/zip_util.h"
+#include "b_anony/b_anony.h"
 #include "b_hiaudit/hi_audit.h"
+#include "b_hiaudit/zip_util.h"
 #include "b_resources/b_constants.h"
+#include "filemgmt_libhilog.h"
 
 namespace OHOS::FileManagement::Backup {
 namespace {
@@ -79,7 +80,8 @@ void HiAudit::Init()
     if (writeFd_ >= 0) {
         fdsan_exchange_owner_tag(writeFd_, 0, BConstants::FDSAN_UTIL_TAG);
     } else {
-        HILOGE("Init, open error, logFilePath is:%{public}s, errno:%{public}d", logFilePath.c_str(), errno);
+        HILOGE("Init, open error, logFilePath is:%{public}s, errno:%{public}d", GetAnonyPath(logFilePath).c_str(),
+               errno);
     }
     struct stat st;
     writeLogSize_ = stat(HIAUDIT_LOG_NAME.c_str(), &st) ? 0 : static_cast<uint64_t>(st.st_size);
@@ -162,6 +164,7 @@ void HiAudit::CleanOldAuditFile()
 {
     uint32_t zipFileSize = 0;
     std::string oldestAuditFile;
+    time_t oldestAuditTime = 0;
     if (!MkLogDirSuccess()) {
         HILOGE("Create log dir failed");
         return;
@@ -173,25 +176,27 @@ void HiAudit::CleanOldAuditFile()
     }
     struct dirent* ptr = nullptr;
     while ((ptr = readdir(dir)) != nullptr) {
-        if (std::string(ptr->d_name).find(hiAuditConfig_.logName) != std::string::npos &&
-            std::string(ptr->d_name).find("zip") != std::string::npos) {
-            zipFileSize = zipFileSize + 1;
-            if (oldestAuditFile.empty()) {
-                oldestAuditFile = hiAuditConfig_.logPath + std::string(ptr->d_name);
-                continue;
-            }
-            struct stat st;
-            stat((hiAuditConfig_.logPath + std::string(ptr->d_name)).c_str(), &st);
-            struct stat oldestSt;
-            stat(oldestAuditFile.c_str(), &oldestSt);
-            if (st.st_mtime < oldestSt.st_mtime) {
-                oldestAuditFile = HIAUDIT_CONFIG.logPath + std::string(ptr->d_name);
-            }
+        std::string fileName(ptr->d_name);
+        if (fileName.find(hiAuditConfig_.logName) == std::string::npos || fileName.find("zip") == std::string::npos) {
+            continue;
+        }
+        std::string filePath = hiAuditConfig_.logPath + fileName;
+        struct stat st = {};
+        if (stat(filePath.c_str(), &st) != 0) {
+            HILOGE("stat audit file failed, errno:%{public}d", errno);
+            continue;
+        }
+        zipFileSize = zipFileSize + 1;
+        if (oldestAuditFile.empty() || st.st_mtime < oldestAuditTime) {
+            oldestAuditFile = filePath;
+            oldestAuditTime = st.st_mtime;
         }
     }
     closedir(dir);
-    if (zipFileSize > hiAuditConfig_.fileCount) {
-        remove(oldestAuditFile.c_str());
+    if (zipFileSize > hiAuditConfig_.fileCount && !oldestAuditFile.empty()) {
+        if (remove(oldestAuditFile.c_str()) != 0) {
+            HILOGE("Failed to remove oldest audit file, errno:%{public}d", errno);
+        }
     }
 }
 

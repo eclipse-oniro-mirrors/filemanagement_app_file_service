@@ -807,18 +807,18 @@ std::string BJsonUtil::GetPath(const std::string &fileName)
     if (json == nullptr) {
         const char* errorPtr = cJSON_GetErrorPtr();
         if (errorPtr != nullptr) {
-            HILOGE("JSON parse error:%{public}s", fileName.c_str());
+            HILOGE("JSON parse error:%{public}s", GetAnonyPath(fileName).c_str());
         }
         return "";
     }
-    
+
     cJSON* pathItem = cJSON_GetObjectItem(json, "path");
     std::string path;
-    
+
     if (pathItem != nullptr && cJSON_IsString(pathItem) && pathItem->valuestring != nullptr) {
         path = pathItem->valuestring;
     }
-    
+
     cJSON_Delete(json);
     return path;
 }

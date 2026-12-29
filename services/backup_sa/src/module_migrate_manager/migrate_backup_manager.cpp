@@ -89,7 +89,7 @@ static vector<string> GetDefaultIncludePath(int userId, const string &bundleName
         auto pos = inc.find(BConstants::PATH_RELETIVE_HOME_EL1);
         if (pos != string::npos) {
             inc.replace(pos, BConstants::PATH_RELETIVE_HOME_EL1.length(), strEl1);
-            HILOGD("inc %{public}s", inc.c_str());
+            HILOGD("inc %{private}s", inc.c_str());
             if (ReplaceBundleName(inc, bundleName)) {
                 include.push_back(inc);
             }
@@ -97,7 +97,7 @@ static vector<string> GetDefaultIncludePath(int userId, const string &bundleName
         pos = inc.find(BConstants::PATH_RELETIVE_HOME_EL2);
         if (pos != string::npos) {
             inc.replace(pos, BConstants::PATH_RELETIVE_HOME_EL2.length(), strEl2);
-            HILOGD("inc %{public}s", inc.c_str());
+            HILOGD("inc %{private}s", inc.c_str());
             if (ReplaceBundleName(inc, bundleName)) {
                 include.push_back(inc);
             }
@@ -288,7 +288,8 @@ void MigrateManager::DoBackupTask(const std::string &bundleName)
             fdNum += BConstants::FILE_AND_MANIFEST_FD_COUNT;
         }
         if (subRet != ERR_OK) { // 后续错误码上报DFX
-            HILOGE("report file ready fail,filename=%{public}s, err=%{public}d", fileInfo->filename_.c_str(), subRet);
+            HILOGE("report file ready fail,filename=%{public}s, err=%{public}d",
+                   GetAnonyPath(fileInfo->filename_).c_str(), subRet);
             ret = static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL);
         }
     }
@@ -324,13 +325,14 @@ ErrCode MigrateManager::ReportAppFileReady(const std::string &bundleName,
     int reportRs = fd.Get() < 0 ? servicePtr_->DefaultAppFileReadyWithoutFd(fileName, bundleName, errCode) :
         servicePtr_->DefaultAppFileReady(fileName, bundleName, move(fd), errCode);
     if (SUCCEEDED(reportRs)) {
-        HILOGD("Report app file ready success, fileName: %{public}s", fileName.c_str());
+        HILOGD("Report app file ready success, fileName: %{private}s", fileName.c_str());
         if (needDelete) {
             bool ret = enhanceService->RemoveFile(bundleName, newPath);
-            HILOGD("RemoveFile result:%{public}d, newPath:%{public}s", ret, newPath.c_str());
+            HILOGD("RemoveFile result:%{public}d, newPath:%{private}s", ret, newPath.c_str());
         }
     } else {
-        HILOGW("Report app file ready failed, ret: %{public}d, fileName: %{public}s", reportRs, fileName.c_str());
+        HILOGW("Report app file ready failed, ret: %{public}d, fileName: %{public}s", reportRs,
+               GetAnonyPath(fileName).c_str());
     }
     return reportRs;
 }

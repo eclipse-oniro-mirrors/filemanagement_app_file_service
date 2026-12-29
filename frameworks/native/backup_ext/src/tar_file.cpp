@@ -62,7 +62,7 @@ bool TarFile::InitBeforePacket(const string &tarFileName, const string &pkPath)
         HILOGE("Invalid parameter");
         return false;
     }
-    HILOGI("Start Packet files, tarFileName is:%{public}s", tarFileName.c_str());
+    HILOGI("Start Packet files, tarFileName is:%{public}s", GetAnonyPath(tarFileName).c_str());
     ioBuffer_.resize(READ_BUFF_SIZE);
     baseTarName_ = tarFileName;
     packagePath_ = pkPath;
@@ -114,7 +114,7 @@ bool TarFile::Packet(const vector<pair<string, string>> &files,
 
     FillSplitTailBlocks();
     tarMap = tarMap_;
-    HILOGI("End Packet files, pkPath is:%{public}s", pkPath.c_str());
+    HILOGI("End Packet files, pkPath is:%{public}s", GetAnonyPath(pkPath).c_str());
     return true;
 }
 
@@ -146,7 +146,7 @@ bool TarFile::Packet(const vector<string> &srcFiles, const string &tarFileName, 
 
     FillSplitTailBlocks();
     tarMap = tarMap_;
-    HILOGI("End Packet files, pkPath is:%{public}s", pkPath.c_str());
+    HILOGI("End Packet files, pkPath is:%{public}s", GetAnonyPath(pkPath).c_str());
     return true;
 }
 
@@ -186,7 +186,7 @@ bool TarFile::Packet(const std::vector<std::shared_ptr<ISmallFileInfo>> &srcFile
 
     FillSplitTailBlocks();
     tarMap = tarMap_;
-    HILOGI("End Packet files, pkPath is:%{public}s", pkPath.c_str());
+    HILOGI("End Packet files, pkPath is:%{public}s", GetAnonyPath(pkPath).c_str());
     return true;
 }
 
@@ -383,7 +383,7 @@ static bool ReadyHeader(TarHeader &hdr, const string &fileName)
 
 bool TarFile::AddFile(string &fileName, const struct stat &st, int &err, const std::string &restorePath)
 {
-    HILOGD("tar file %{public}s", fileName.c_str());
+    HILOGD("tar file %{private}s", fileName.c_str());
     currentFileName_ = fileName;
 
     TarHeader hdr;
@@ -508,7 +508,7 @@ bool TarFile::CreateSplitTarFile()
     // create a tar file
     currentTarFile_ = fopen(currentTarName_.c_str(), "wb+");
     if (currentTarFile_ == nullptr) {
-        HILOGE("Failed to open file %{public}s, err = %{public}d", currentTarName_.c_str(), errno);
+        HILOGE("Failed to open file %{public}s, err = %{public}d", GetAnonyPath(currentTarName_).c_str(), errno);
         throw BError(BError::Codes::EXT_BACKUP_PACKET_ERROR, "CreateSplitTarFile Failed to open file");
     }
     currentTarFileSize_ = 0;
@@ -547,7 +547,7 @@ bool TarFile::FillSplitTailBlocks()
     struct stat staTar {};
     int ret = stat(currentTarName_.c_str(), &staTar);
     if (ret != 0) {
-        HILOGE("Failed to stat file %{public}s, err = %{public}d", currentTarName_.c_str(), errno);
+        HILOGE("Failed to stat file %{public}s, err = %{public}d", GetAnonyPath(currentTarName_).c_str(), errno);
         fclose(currentTarFile_);
         currentTarFile_ = nullptr;
         throw BError(BError::Codes::EXT_BACKUP_PACKET_ERROR, "FillSplitTailBlocks Failed to stat file");

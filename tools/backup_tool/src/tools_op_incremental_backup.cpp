@@ -36,6 +36,7 @@
 
 #include <directory_ex.h>
 
+#include "b_anony/b_anony.h"
 #include "b_error/b_error.h"
 #include "b_filesystem/b_file.h"
 #include "b_json/b_json_entity_ext_manage.h"
@@ -256,7 +257,7 @@ static void BackupToolDirSoftlinkToBackupDir()
     if (symlink(BConstants::GetSaBundleBackupToolDir(BConstants::DEFAULT_USER_ID).data(),
                 BConstants::BACKUP_TOOL_LINK_DIR.data()) == -1) {
         HILOGE("failed to create soft link file %{public}s  errno : %{public}d",
-               BConstants::BACKUP_TOOL_LINK_DIR.data(), errno);
+               GetAnonyPath(std::string(BConstants::BACKUP_TOOL_LINK_DIR)).c_str(), errno);
         throw BError(BError::Codes::TOOL_INVAL_ARG, generic_category().message(errno));
     }
 }
