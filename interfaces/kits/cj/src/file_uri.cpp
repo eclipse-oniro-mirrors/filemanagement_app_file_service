@@ -17,7 +17,10 @@
 
 #include <unistd.h>
 
-#include "uri.h"
+// The innerkits header shares the name "file_uri.h" with this directory, and
+// quote-include prefers the current directory, so reference the native one by
+// its unique relative path.
+#include "../../../innerkits/native/file_uri/include/file_uri.h"
 
 #include "common_func.h"
 #include "log.h"
@@ -30,46 +33,29 @@ namespace CJSystemapi {
 namespace FileUri {
 
 const std::string FILE_SCHEME_PREFIX = "file://";
-const std::string MEDIA_AUTHORITY = "media";
 string FileUriImpl::GetName()
 {
-    string sandboxPath = AppFileService::SandboxHelper::Decode(uri_.GetPath());
-    size_t posLast = sandboxPath.find_last_of("/");
-    if (posLast == string::npos) {
-        return "";
-    }
-
-    if (posLast == sandboxPath.size()) {
-        return "";
-    }
-
-    return sandboxPath.substr(posLast + 1);
+    return fileUri_->GetName();
 }
 
 string FileUriImpl::GetPath()
 {
-    string sandboxPath = AppFileService::SandboxHelper::Decode(uri_.GetPath());
-    string bundleName = uri_.GetAuthority();
-    if (bundleName == MEDIA_AUTHORITY && sandboxPath.find(".") != string::npos) {
-        size_t pos = sandboxPath.rfind("/");
-        if (pos == string::npos) {
-            return "";
-        }
-        return sandboxPath.substr(0, pos);
-    }
-
-    return sandboxPath;
+    // Delegate to the native GetRealPath() (the same function behind the
+    // ArkTS "path" property) so cross-app, media and network authorities are
+    // mapped instead of being dropped.
+    return fileUri_->GetRealPath();
 }
 
 string FileUriImpl::ToString()
 {
-    return uri_.ToString();
+    return fileUri_->ToString();
 }
 
-FileUriImpl::FileUriImpl(const string &uriOrPath): uri_(
-    (uriOrPath.find(FILE_SCHEME_PREFIX) == 0) ? uriOrPath : AppFileService::CommonFunc::GetUriFromPath(uriOrPath)
-)
+FileUriImpl::FileUriImpl(const string &uriOrPath)
+    : fileUri_(std::make_unique<OHOS::AppFileService::ModuleFileUri::FileUri>(uriOrPath))
 {}
+
+FileUriImpl::~FileUriImpl() = default;
 
 }
 }  // namespace CJSystemapi
