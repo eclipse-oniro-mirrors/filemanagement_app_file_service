@@ -47,10 +47,10 @@ struct BundleBroadCastInfo {
 };
 
 struct GcProgressInfo {
-    std::atomic<int> status;
-    std::atomic<int> errcode;
-    std::atomic<unsigned int> percent;
-    std::atomic<unsigned int> gap;
+    std::atomic<int> status {0};
+    std::atomic<int> errcode {0};
+    std::atomic<unsigned int> percent {0};
+    std::atomic<unsigned int> gap {0};
 };
 
 struct GcProgressInfoUpdate {

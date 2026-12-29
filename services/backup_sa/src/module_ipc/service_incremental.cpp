@@ -1538,6 +1538,23 @@ ErrCode Service::StartCleanData(int triggerType, unsigned int writeSize, unsigne
 
 ErrCode Service::StartGC(int triggerType, unsigned int writeSize, unsigned int waitTime)
 {
+    // 单飞守卫:同一时刻仅允许一个GC任务在跑。compare_exchange把"判断+占位"合成一步,
+    // 已有任务未结束时直接返回,不排队、不竞争gcMtx_
+    bool expected = false;
+    if (!gcRunning_.compare_exchange_strong(expected, true)) {
+        HILOGW("GC task is running, reject the new request");
+        return static_cast<ErrCode>(BError::BackupErrorCode::E_GC_FAILED);
+    }
+    // RAII守卫:无论从哪个分支返回都复位gcRunning_,避免一次失败永久占用
+    struct GcRunningGuard {
+        std::atomic<bool> &flag;
+        explicit GcRunningGuard(std::atomic<bool> &f) : flag(f) {};
+        ~GcRunningGuard()
+        {
+            flag.store(false, std::memory_order_release);
+        }
+    } gcRunningGuard{gcRunning_};
+
     void *handle = dlopen("/system/lib64/libioqos_service_client.z.so", RTLD_LAZY | RTLD_NODELETE);
     if (!handle) {
         HILOGE("Dlopen libioqos_service_client.z.so failed, errno = %{public}s", dlerror());
@@ -1549,29 +1566,33 @@ ErrCode Service::StartGC(int triggerType, unsigned int writeSize, unsigned int w
         dlclose(handle);
         return static_cast<ErrCode>(BError::BackupErrorCode::E_INVAL);
     }
-    std::unique_lock<std::mutex> lock(gcMtx_);
-    if (gcProgress_ == nullptr) {
-        gcProgress_ = std::make_shared<GcProgressInfo>();
-    }
-    CallbackFunc cb = [&](int status, int errcode, unsigned int percent, unsigned int gap) {
+    // 进度与完成标志为本次调用私有:回调按值捕获shared_ptr,
+    // 超时后迟到的回调只会写入这份无人再读取的旧数据,不会污染下一轮请求
+    std::shared_ptr<GcProgressInfo> gcProgress = std::make_shared<GcProgressInfo>();
+    auto gcTaskDone = std::make_shared<std::atomic<bool>>(false);
+    CallbackFunc cb = [this, gcProgress, gcTaskDone](int status, int errcode, unsigned int percent,
+        unsigned int gap) {
         std::lock_guard<std::mutex> lock(gcMtx_);
         GcProgressInfoUpdate progressData{status, errcode, percent, gap};
-        UpdateGcProgress(gcProgress_, progressData);
+        UpdateGcProgress(gcProgress, progressData);
         if (status == BConstants::GC_TASK_DONE) {
-            isGcTaskDone_.store(true, std::memory_order_release);
-            gcVariable_.notify_one();
+            gcTaskDone->store(true, std::memory_order_release);
+            gcVariable_.notify_all();
         }
         return ERROR_OK;
     };
-    isGcTaskDone_.store(false, std::memory_order_release);
+    // 锁外提交任务:不持锁调用外部库,避免"func等回调、回调等锁"的环形等待
     if (func(triggerType, writeSize, waitTime, cb) != ERROR_OK) {
         dlclose(handle);
         return static_cast<ErrCode>(BError::BackupErrorCode::E_GC_FAILED);
     }
-    gcVariable_.wait_for(lock, std::chrono::seconds(BConstants::GC_MAX_WAIT_TIME_S),
-        [this] { return isGcTaskDone_.load(std::memory_order_acquire); });
+    {
+        std::unique_lock<std::mutex> lock(gcMtx_);
+        gcVariable_.wait_for(lock, std::chrono::seconds(BConstants::GC_MAX_WAIT_TIME_S),
+            [&gcTaskDone] { return gcTaskDone->load(std::memory_order_acquire); });
+    }
     dlclose(handle);
-    return DealWithGcErrcode(isGcTaskDone_.load(std::memory_order_acquire), gcProgress_);
+    return DealWithGcErrcode(gcTaskDone->load(std::memory_order_acquire), gcProgress);
 }
 
 ErrCode Service::StartIO(int triggerType, int writeSize, int waitTime)
