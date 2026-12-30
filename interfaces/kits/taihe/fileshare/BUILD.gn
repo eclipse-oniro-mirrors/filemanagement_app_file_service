@@ -94,6 +94,11 @@ taihe_shared_library("file_share_taihe") {
     "ipc:ipc_core",
     "node:node_header_notice",
   ]
+
+  defines = []
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
 }
 
 generate_static_abc("file_share_taihe_abc") {

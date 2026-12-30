@@ -11,10 +11,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import("//build/ohos.gni")
+import("//foundation/filemanagement/app_file_service/app_file_service.gni")
+
 group("unittest") {
   testonly = true
   deps = [
-    "file_permission_native:file_permission_test",
     "file_share_native:file_share_test",
     "file_share_ndk_test:unittest",
     "file_uri_native:file_uri_test",
@@ -25,4 +27,7 @@ group("unittest") {
     "resource/bundle_dependencies/fileShareA:filesharea",
     "resource/bundle_dependencies/fileShareB:fileshareb",
   ]
+  if (app_file_service_folder_authorization_enable) {
+    deps += [ "file_permission_native:file_permission_test" ]
+  }
 }

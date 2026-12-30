@@ -36,6 +36,135 @@
 #include "system_ability_definition.h"
 #include "tokenid_kit.h"
 
+#ifndef FOLDER_AUTHORIZATION_ENABLE
+// FolderAuthorization capability is turned off by the product configuration
+// (app_file_service_folder_authorization_enable). Keep the FilePermission ABI
+// stable and make every API report E_DEVICENOTSUPPORT.
+namespace OHOS {
+namespace AppFileService {
+int32_t FilePermission::PersistPermission(const vector<UriPolicyInfo> &uriPolicies,
+                                          deque<struct PolicyErrorResult> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, persist permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::RevokePermission(const vector<UriPolicyInfo> &uriPolicies,
+                                         deque<struct PolicyErrorResult> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, revoke permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::ActivatePermission(const vector<UriPolicyInfo> &uriPolicies,
+                                           deque<struct PolicyErrorResult> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, activate permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::DeactivatePermission(const vector<UriPolicyInfo> &uriPolicies,
+                                             deque<struct PolicyErrorResult> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, deactivate permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::CheckPersistentPermission(const vector<UriPolicyInfo> &uriPolicies,
+                                                  vector<bool> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, check persistent permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+string FilePermission::GetPathByPermission(const std::string &userName, const std::string &permission)
+{
+    LOGW("FolderAuthorization capability is disabled, get path by permission not supported");
+    return "";
+}
+
+int32_t FilePermission::CheckUriPersistentPermission(uint32_t tokenId,
+                                                     const vector<UriPolicyInfo> &uriPolicies,
+                                                     vector<bool> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, check uri persistent permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::CheckPathPermission(uint32_t tokenId,
+                                            const vector<PathPolicyInfo> &pathPolicies,
+                                            int32_t policyType,
+                                            vector<bool> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, check path permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::GrantPermission(const vector<UriPolicyInfo> &uriPolicies, const std::string &bundleName,
+    int32_t appCloneIndex, deque<struct PolicyErrorResult> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, grant permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::UnPersistPolicyByTokenId(uint32_t tokenId)
+{
+    LOGW("FolderAuthorization capability is disabled, unpersist policy by tokenId not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::UnPersistPolicyByTokenIdAndPolicies(uint32_t tokenId,
+    const vector<UriPolicyInfo> &uriPolicies, deque<struct PolicyErrorResult> &errorResults)
+{
+    LOGW("FolderAuthorization capability is disabled, unpersist policy by tokenId and policies not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::GetPersistPolicyByTokenId(uint32_t tokenId, vector<UriPolicyInfo> &uriPolicies)
+{
+    LOGW("FolderAuthorization capability is disabled, get persist policy by tokenId not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::GrantSharedDirectoryPermission()
+{
+    LOGW("FolderAuthorization capability is disabled, grant shared directory permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::RevokeSharedDirectoryPermission()
+{
+    LOGW("FolderAuthorization capability is disabled, revoke shared directory permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::GetSharedDirectoryInfo(vector<SharedDirectoryInfo> &sharedDirectories)
+{
+    LOGW("FolderAuthorization capability is disabled, get shared directory info not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::GrantPermissionByUser(uint32_t tokenId, const vector<UriPolicyInfo> &uriPolicies)
+{
+    LOGW("FolderAuthorization capability is disabled, grant permission by user not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::RevokePermissionByUser(uint32_t tokenId, const vector<UriPolicyInfo> &uriPolicies)
+{
+    LOGW("FolderAuthorization capability is disabled, revoke permission by user not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+
+int32_t FilePermission::GetStatusByPermission(const vector<uint32_t> &tokenIdList,
+                                              vector<PermissionStatusInfo> &result)
+{
+    LOGW("FolderAuthorization capability is disabled, get status by permission not supported");
+    return FileManagement::LibN::E_DEVICENOTSUPPORT;
+}
+} // namespace AppFileService
+} // namespace OHOS
+#else
 namespace OHOS {
 namespace AppFileService {
 const std::string MEDIA_AUTHORITY = "media";
@@ -799,3 +928,4 @@ int32_t FilePermission::GetStatusByPermission(const vector<uint32_t> &tokenIdLis
 }
 } // namespace AppFileService
 } // namespace OHOS
+#endif // FOLDER_AUTHORIZATION_ENABLE

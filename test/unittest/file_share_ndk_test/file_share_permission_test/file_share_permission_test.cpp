@@ -834,6 +834,9 @@ HWTEST_F(NDKFileSharePermissionTest, OH_FileShare_CheckPersistentPermission_test
     GTEST_LOG_(INFO) << "OH_FileShare_CheckPersistentPermission_test_004 end";
 }
 
+// ConvertPolicyInfo/ConvertPolicyErrorResult/ErrorCodeConversion are internal
+// helpers of oh_file_share.cpp and only exist when FolderAuthorization is enabled.
+#ifdef FOLDER_AUTHORIZATION_ENABLE
 /**
  * @tc.name: OH_FileShare_ConvertPolicyInfo_0100
  * @tc.desc: Test function of OH_FileShare_ConvertPolicyInfo_0100() interface for no permission.
@@ -1112,4 +1115,5 @@ HWTEST_F(NDKFileSharePermissionTest, OH_FileShare_ErrorCodeConversion_0100, Test
     EXPECT_EQ(ErrorCodeConversion(-EPERM), ERR_UNKNOWN);
     GTEST_LOG_(INFO) << "OH_FileShare_ErrorCodeConversion_0100 end";
 }
+#endif // FOLDER_AUTHORIZATION_ENABLE
 } // namespace OHOS::AppFileService::ModuleFileSharePermission

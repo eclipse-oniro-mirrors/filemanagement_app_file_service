@@ -53,4 +53,8 @@ ohos_fuzztest("FileShareFuzzTest") {
     external_deps += [ "sandbox_manager:libsandbox_manager_sdk" ]
     defines += [ "SANDBOX_MANAGER" ]
   }
+
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
 }

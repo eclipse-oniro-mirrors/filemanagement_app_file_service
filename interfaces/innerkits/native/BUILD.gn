@@ -92,6 +92,11 @@ ohos_shared_library("fileshare_native") {
       "ABILITY_RUNTIME_FEATURE_SANDBOXMANAGER",
     ]
   }
+
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
+
   part_name = "app_file_service"
   subsystem_name = "filemanagement"
 }

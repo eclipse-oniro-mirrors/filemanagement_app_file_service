@@ -28,6 +28,7 @@
 #include "securec.h"
 #include "tokenid_kit.h"
 
+#ifdef FOLDER_AUTHORIZATION_ENABLE
 const int32_t FOO_MAX_LEN = sizeof(FileShare_PolicyErrorResult) * OHOS::AppFileService::MAX_ARRAY_SIZE;
 
 using Exec = std::function<int(const std::vector<OHOS::AppFileService::UriPolicyInfo> &uriPolicies,
@@ -168,12 +169,17 @@ static FileManagement_ErrCode ExecAction(const FileShare_PolicyInfo *policies,
     }
     return ret;
 }
+#endif // FOLDER_AUTHORIZATION_ENABLE
 
 FileManagement_ErrCode OH_FileShare_PersistPermission(const FileShare_PolicyInfo *policies,
                                                       unsigned int policyNum,
                                                       FileShare_PolicyErrorResult **result,
                                                       unsigned int *resultNum)
 {
+#ifndef FOLDER_AUTHORIZATION_ENABLE
+    LOGW("FolderAuthorization capability is disabled, persist permission not supported");
+    return ERR_DEVICE_NOT_SUPPORTED;
+#else
     if (policies == nullptr || result == nullptr || resultNum == nullptr) {
         LOGE("The external input pointer is abnormal");
         return ERR_PARAMS;
@@ -183,6 +189,7 @@ FileManagement_ErrCode OH_FileShare_PersistPermission(const FileShare_PolicyInfo
         return ERR_PARAMS;
     }
     return ExecAction(policies, policyNum, result, resultNum, OHOS::AppFileService::FilePermission::PersistPermission);
+#endif
 }
 
 FileManagement_ErrCode OH_FileShare_RevokePermission(const FileShare_PolicyInfo *policies,
@@ -190,6 +197,10 @@ FileManagement_ErrCode OH_FileShare_RevokePermission(const FileShare_PolicyInfo 
                                                      FileShare_PolicyErrorResult **result,
                                                      unsigned int *resultNum)
 {
+#ifndef FOLDER_AUTHORIZATION_ENABLE
+    LOGW("FolderAuthorization capability is disabled, revoke permission not supported");
+    return ERR_DEVICE_NOT_SUPPORTED;
+#else
     if (policies == nullptr || result == nullptr || resultNum == nullptr) {
         LOGE("The external input pointer is abnormal");
         return ERR_PARAMS;
@@ -199,6 +210,7 @@ FileManagement_ErrCode OH_FileShare_RevokePermission(const FileShare_PolicyInfo 
         return ERR_PARAMS;
     }
     return ExecAction(policies, policyNum, result, resultNum, OHOS::AppFileService::FilePermission::RevokePermission);
+#endif
 }
 
 FileManagement_ErrCode OH_FileShare_ActivatePermission(const FileShare_PolicyInfo *policies,
@@ -206,6 +218,10 @@ FileManagement_ErrCode OH_FileShare_ActivatePermission(const FileShare_PolicyInf
                                                        FileShare_PolicyErrorResult **result,
                                                        unsigned int *resultNum)
 {
+#ifndef FOLDER_AUTHORIZATION_ENABLE
+    LOGW("FolderAuthorization capability is disabled, activate permission not supported");
+    return ERR_DEVICE_NOT_SUPPORTED;
+#else
     if (policies == nullptr || result == nullptr || resultNum == nullptr) {
         LOGE("The external input pointer is abnormal");
         return ERR_PARAMS;
@@ -215,6 +231,7 @@ FileManagement_ErrCode OH_FileShare_ActivatePermission(const FileShare_PolicyInf
         return ERR_PARAMS;
     }
     return ExecAction(policies, policyNum, result, resultNum, OHOS::AppFileService::FilePermission::ActivatePermission);
+#endif
 }
 
 FileManagement_ErrCode OH_FileShare_DeactivatePermission(const FileShare_PolicyInfo *policies,
@@ -222,6 +239,10 @@ FileManagement_ErrCode OH_FileShare_DeactivatePermission(const FileShare_PolicyI
                                                          FileShare_PolicyErrorResult **result,
                                                          unsigned int *resultNum)
 {
+#ifndef FOLDER_AUTHORIZATION_ENABLE
+    LOGW("FolderAuthorization capability is disabled, deactivate permission not supported");
+    return ERR_DEVICE_NOT_SUPPORTED;
+#else
     if (policies == nullptr || result == nullptr || resultNum == nullptr) {
         LOGE("The external input pointer is abnormal");
         return ERR_PARAMS;
@@ -232,6 +253,7 @@ FileManagement_ErrCode OH_FileShare_DeactivatePermission(const FileShare_PolicyI
     }
     return ExecAction(policies, policyNum, result, resultNum,
                       OHOS::AppFileService::FilePermission::DeactivatePermission);
+#endif
 }
 
 FileManagement_ErrCode OH_FileShare_CheckPersistentPermission(const FileShare_PolicyInfo *policies,
@@ -239,6 +261,10 @@ FileManagement_ErrCode OH_FileShare_CheckPersistentPermission(const FileShare_Po
                                                               bool **result,
                                                               unsigned int *resultNum)
 {
+#ifndef FOLDER_AUTHORIZATION_ENABLE
+    LOGW("FolderAuthorization capability is disabled, check persistent permission not supported");
+    return ERR_DEVICE_NOT_SUPPORTED;
+#else
     if (policies == nullptr || result == nullptr || resultNum == nullptr) {
         LOGE("The external input pointer is abnormal");
         return ERR_PARAMS;
@@ -262,6 +288,7 @@ FileManagement_ErrCode OH_FileShare_CheckPersistentPermission(const FileShare_Po
     }
     *resultNum = errorResults.size();
     return ERR_OK;
+#endif
 }
 
 void OH_FileShare_ReleasePolicyErrorResult(FileShare_PolicyErrorResult *result, unsigned int num)

@@ -61,6 +61,10 @@ ohos_shared_library("ohfileshare") {
     external_deps += [ "sandbox_manager:libsandbox_manager_sdk" ]
     defines += [ "SANDBOX_MANAGER" ]
   }
+
+  if (app_file_service_folder_authorization_enable) {
+    defines += [ "FOLDER_AUTHORIZATION_ENABLE" ]
+  }
   output_extension = "so"
   relative_install_dir = "ndk"
   part_name = "app_file_service"
