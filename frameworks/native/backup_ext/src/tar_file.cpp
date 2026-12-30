@@ -48,6 +48,7 @@ const uint32_t WAIT_TIME = 5;
 const string VERSION = "1.0";
 const string LONG_LINK_SYMBOL = "longLinkSymbol";
 const size_t SUFFIX_LENGTH = 2;
+const size_t TAR_MAX_PAX_BLOCK_SIZE = 64 * 1024 * 1024;
 } // namespace
 
 TarFile &TarFile::GetInstance()
@@ -753,6 +754,10 @@ bool TarFile::WritePaxBlockData(const string &data, char typeFlag)
     SetCheckSum(tmp);
     if (WriteTarHeader(tmp) != BLOCK_SIZE) {
         HILOGE("Failed to write pax block header");
+        return false;
+    }
+    if (data.length() > TAR_MAX_PAX_BLOCK_SIZE) {
+        HILOGE("Data length exceeds maximum allowed size");
         return false;
     }
     vector<uint8_t> buffer {};

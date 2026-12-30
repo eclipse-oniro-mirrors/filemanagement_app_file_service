@@ -201,7 +201,7 @@ static UniqueFd GetFileHandleForSpecialCloneCloud(const string &fileName)
             return UniqueFd(BConstants::INVALID_FD_NUM);
         }
     }
-    UniqueFd fd(open(fileName.data(), O_RDWR | O_CREAT | O_TRUNC | O_UNCACHE, S_IRUSR | S_IWUSR));
+    UniqueFd fd(open(fileName.data(), O_RDWR | O_CREAT | O_TRUNC | O_UNCACHE | O_NOFOLLOW, S_IRUSR | S_IWUSR));
     if (fd < 0) {
         HILOGE("Open file failed, file name is %{public}s, err = %{public}d", GetAnonyPath(fileName).c_str(), errno);
         return UniqueFd(BConstants::INVALID_FD_NUM);
