@@ -17,12 +17,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <fuzzer/FuzzedDataProvider.h>
 #include <string>
 
 #include "common_func.h"
 
 namespace OHOS {
 constexpr size_t MIN_SIZE = 2;
+constexpr size_t MAX_STRING_LENGTH = 256;
+
 
 /*
  * The input is split into two strings which are fed to
@@ -37,10 +40,9 @@ bool FuzzGetUriFromPathWithExtName(const uint8_t *data, size_t size)
         return false;
     }
 
-    size_t pathLen = data[0] % size;
-    std::string path(reinterpret_cast<const char *>(data + 1), pathLen);
-    size_t extLen = size - 1 - pathLen;
-    std::string extensionName(reinterpret_cast<const char *>(data + 1 + pathLen), extLen);
+    FuzzedDataProvider fdp(data, size);
+    std::string path = fdp.ConsumeRandomLengthString(MAX_STRING_LENGTH);
+    std::string extensionName = fdp.ConsumeRemainingBytesAsString();
 
     OHOS::AppFileService::CommonFunc::GetUriFromPathWithExtName(path, extensionName);
     return true;
