@@ -1114,8 +1114,13 @@ void Service::ExtConnectDone(string bundleName)
         } else {
             sched_->RemoveExtConn(bundleName);
             session_->SetServiceSchedAction(bundleName, BConstants::ServiceSchedAction::RUNNING);
-            if (totalStatistic_ != nullptr) {
-                session_->UpdateDfxInfo(bundleName, totalStatistic_->GetUniqId());
+            std::shared_ptr<RadarTotalStatistic> totalStat = nullptr;
+            {
+                std::shared_lock<std::shared_mutex> statLock(totalStatMutex_);
+                totalStat = totalStatistic_;
+            }
+            if (totalStat != nullptr) {
+                session_->UpdateDfxInfo(bundleName, totalStat->GetUniqId());
             }
             bool needCleanData = session_->GetClearDataFlag(bundleName);
             if (needCleanData) {
@@ -1683,10 +1688,15 @@ AAFwk::Want Service::CreateConnectWant(const BundleName &bundleName)
 ErrCode Service::BackupSA(std::string bundleName)
 {
     HILOGI("BackupSA begin %{public}s", bundleName.c_str());
-    if (totalStatistic_ != nullptr) {
+    std::shared_ptr<RadarTotalStatistic> totalStat = nullptr;
+    {
+        std::shared_lock<std::shared_mutex> statLock(totalStatMutex_);
+        totalStat = totalStatistic_;
+    }
+    if (totalStat != nullptr) {
         std::unique_lock<std::shared_mutex> mapLock(statMapMutex_);
         std::shared_ptr<RadarAppStatistic> saStatistic = std::make_shared<RadarAppStatistic>(bundleName,
-            totalStatistic_->GetUniqId(), totalStatistic_->GetBizScene());
+            totalStat->GetUniqId(), totalStat->GetBizScene());
         saStatistic->doBackupSpend_.Start();
         saStatisticMap_[bundleName] = saStatistic;
     }

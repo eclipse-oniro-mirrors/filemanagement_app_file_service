@@ -620,10 +620,15 @@ ErrCode Service::PublishSAIncrementalFile(const BFileInfo& fileInfo, int fd)
 ErrCode Service::PublishSAIncrementalFile(const BFileInfo &fileInfo, UniqueFd fd)
 {
     std::string bundleName = fileInfo.owner;
-    if (totalStatistic_ != nullptr) {
+    std::shared_ptr<RadarTotalStatistic> totalStat = nullptr;
+    {
+        std::shared_lock<std::shared_mutex> statLock(totalStatMutex_);
+        totalStat = totalStatistic_;
+    }
+    if (totalStat != nullptr) {
         std::unique_lock<std::shared_mutex> mapLock(statMapMutex_);
         std::shared_ptr<RadarAppStatistic> saStatistic = std::make_shared<RadarAppStatistic>(bundleName,
-            totalStatistic_->GetUniqId(), totalStatistic_->GetBizScene());
+            totalStat->GetUniqId(), totalStat->GetBizScene());
         saStatistic->doRestoreStart_ = static_cast<uint64_t>(TimeUtils::GetTimeMS());
         saStatisticMap_[bundleName] = saStatistic;
     }
@@ -1199,10 +1204,15 @@ ErrCode Service::HelpToAppIncrementalFileReady(const string &bundleName, const s
 ErrCode Service::IncrementalBackupSA(std::string bundleName)
 {
     HILOGI("IncrementalBackupSA begin %{public}s", bundleName.c_str());
-    if (totalStatistic_ != nullptr) {
+    std::shared_ptr<RadarTotalStatistic> totalStat = nullptr;
+    {
+        std::shared_lock<std::shared_mutex> statLock(totalStatMutex_);
+        totalStat = totalStatistic_;
+    }
+    if (totalStat != nullptr) {
         std::unique_lock<std::shared_mutex> mapLock(statMapMutex_);
         std::shared_ptr<RadarAppStatistic> saStatistic = std::make_shared<RadarAppStatistic>(bundleName,
-            totalStatistic_->GetUniqId(), totalStatistic_->GetBizScene());
+            totalStat->GetUniqId(), totalStat->GetBizScene());
         saStatistic->doBackupSpend_.Start();
         saStatisticMap_[bundleName] = saStatistic;
     }

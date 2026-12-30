@@ -565,6 +565,7 @@ private:
     std::string FileInfoToString(std::shared_ptr<IFileInfo> fileInfo);
     std::shared_mutex lock_;
     std::shared_ptr<ExtBackup> extension_;
+    std::mutex backupInfoMutex_;
     std::string backupInfo_;
     OHOS::ThreadPool threadPool_;
     OHOS::ThreadPool manageJsonFilePool_;

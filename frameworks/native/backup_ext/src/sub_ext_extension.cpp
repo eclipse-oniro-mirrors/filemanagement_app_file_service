@@ -1005,6 +1005,7 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         }
         HILOGI("GetBackupInfo callBackup start. errCode = %{public}d, result = %{public}s", errCode, result.c_str());
         if (errCode == ERR_OK) {
+            std::lock_guard<std::mutex> lock(extensionPtr->backupInfoMutex_);
             extensionPtr->backupInfo_ = result;
         }
     };
@@ -1013,9 +1014,12 @@ ErrCode BackupExtExtension::GetBackupInfo(std::string &result)
         HILOGE("Failed to get backupInfo. err = %{public}d", ret);
         return BError(BError::Codes::EXT_INVAL_ARG, "extension getBackupInfo exception").GetCode();
     }
-    HILOGD("backupInfo = %s", backupInfo_.c_str());
-    result = backupInfo_;
-    backupInfo_.clear();
+    {
+        std::lock_guard<std::mutex> lock(backupInfoMutex_);
+        HILOGD("backupInfo = %s", backupInfo_.c_str());
+        result = backupInfo_;
+        backupInfo_.clear();
+    }
 
     return ERR_OK;
 }
@@ -2388,6 +2392,7 @@ void BackupExtExtension::CloseManageJsonFd()
 void BackupExtExtension::DoAppendFiles(const std::vector<std::shared_ptr<IFileInfo>> &tmpFiles,
                                        bool isSupportWithoutTar)
 {
+    pendingAppendCount_.fetch_add(tmpFiles.size());
     auto task = [obj {wptr<BackupExtExtension>(this)}, tmpFiles, isSupportWithoutTar]() {
         auto ptr = obj.promote();
         if (ptr == nullptr) {
@@ -2409,21 +2414,37 @@ void BackupExtExtension::AppendFilesToManageJson(const std::vector<std::shared_p
                                                  bool isSupportWithoutTar)
 {
     std::unique_lock<std::mutex> lock(appendManageJsonLock_);
-    pendingAppendCount_.fetch_add(tmpFiles.size());
+    auto pendingGuard = [this, n = tmpFiles.size()]() {
+        size_t prev = pendingAppendCount_.fetch_sub(n);
+        if (prev < n) {
+            HILOGE("DoAppendFiles: pendingAppendCount_ underflow, prev=%{public}zu, sub=%{public}zu", prev, n);
+        }
+        initManageJsonCon_.notify_all();
+    };
+    std::unique_lock<std::mutex> fdLock(manageJsonFdLock_);
     {
         // 与 Init/CloseManageJsonFd 串行，避免会话切换时写入已关闭或复用的 fd
-        std::lock_guard<std::mutex> fdLock(manageJsonFdLock_);
         if (manageJsonFd_.Get() < 0) {
             HILOGE("DoAppendFiles: fd not initialized, fd=%{public}d", manageJsonFd_.Get());
             appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
-            initManageJsonCon_.notify_all();
+            fdLock.unlock();
+            pendingGuard();
             return;
         }
-        for (const auto &item : tmpFiles) {
-            AppendFileToManageJson(item, isSupportWithoutTar);
+        try {
+            for (const auto &item : tmpFiles) {
+                AppendFileToManageJson(item, isSupportWithoutTar);
+            }
+        } catch (...) {
+            HILOGE("DoAppendFiles: AppendFileToManageJson exception");
+            appendManageJsonError_.store(static_cast<int>(BError::Codes::EXT_REPORT_FILE_READY_FAIL));
+            fdLock.unlock();
+            pendingGuard();
+            return;
         }
     }
-    initManageJsonCon_.notify_all();
+    fdLock.unlock();
+    pendingGuard();
 }
 
 void BackupExtExtension::AppendFileToManageJson(const std::shared_ptr<IFileInfo> &item, bool isSupportWithoutTar)
@@ -2466,7 +2487,7 @@ void BackupExtExtension::WaitforFdAppendComplete(std::vector<std::shared_ptr<IFi
                 HILOGE("WaitforFdAppendComplete: Ext extension handle have been released");
                 return true;
             }
-            if (ptr->pendingAppendCount_.load() == files.size()) {
+            if (ptr->pendingAppendCount_.load() == 0) {
                 return true;
             }
             return false;
